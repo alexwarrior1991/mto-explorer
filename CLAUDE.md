@@ -31,6 +31,11 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
 - **Caché** (README, «Caché en Redis»): `@CacheResult` solo en métodos de servicio que devuelven datos
   planos (records sin entidades). Cada caché nueva va en `CacheNames`, con los maestros de los que
   depende; se vacía por el evento `MastersImported`, nunca a mano desde el importador.
+- **Tareas programadas** (README, «Tareas programadas»; `docs/fase-4.md`): `jobs/` es la misma capa
+  que `api/`, sin lógica: el método `@Scheduled` llama a un servicio. Cada tarea lleva `identity`,
+  `concurrentExecution = SKIP` y sus tiempos en `mto.jobs.*` (`"{…}"`), y en `%test` va en `"off"`
+  (el test la llama a mano). Una tarea que bloquea es `void`; una reactiva devuelve `Uni<Void>` y no
+  bloquea. `MastersImported` solo sale si algo se cargó.
 
 ## Comandos
 - `MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev`

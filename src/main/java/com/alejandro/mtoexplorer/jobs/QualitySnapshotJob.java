@@ -38,7 +38,13 @@ public class QualitySnapshotJob {
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     Uni<Void> takeSnapshot() {
         return history.takeSnapshot()
-                .invoke(saved -> LOG.infof("Foto de calidad: %d paquetes", saved.size()))
+                .invoke(saved -> {
+                    if (saved.isEmpty()) {
+                        LOG.warn("Foto de calidad: no hay datos importados, no se guarda nada");
+                    } else {
+                        LOG.infof("Foto de calidad: %d paquetes", saved.size());
+                    }
+                })
                 .replaceWithVoid();
     }
 
