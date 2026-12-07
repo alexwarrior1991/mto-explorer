@@ -67,14 +67,20 @@ public class MasterImportService {
         return importMasters(true);
     }
 
-    /** synchronized: dos importaciones a la vez (el arranque y una petición) se pisarían. */
     /**
-     * synchronized: dos importaciones a la vez (el arranque y una petición) se pisarían.
-     * El evento se publica dentro, para que los avisos salgan en el mismo orden que las importaciones.
+     * synchronized: dos importaciones a la vez (el arranque, una petición, el vigilante de la
+     * fase 4) se pisarían.
+     *
+     * <p>El evento solo se publica si se ha cargado algún fichero: el vigilante pregunta cada 30 s,
+     * y casi siempre la respuesta es "nada ha cambiado". Sin esta condición, cada cliente del SSE y
+     * de gRPC recibiría dos avisos UNCHANGED cada 30 s. Se publica dentro del {@code synchronized},
+     * para que los avisos salgan en el mismo orden que las importaciones.
      */
     private synchronized List<FileImportResult> importMasters(boolean force) {
         List<FileImportResult> results = importBoth(force);
-        imported.fire(new MastersImported(Instant.now(), results));
+        if (results.stream().anyMatch(FileImportResult::loaded)) {
+            imported.fire(new MastersImported(Instant.now(), results));
+        }
         return results;
     }
 

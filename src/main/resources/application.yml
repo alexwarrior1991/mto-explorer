@@ -9,6 +9,13 @@ mto:
   profile-file: profile-master.xlsx
   load-on-startup: true
   stream-page-size: 500
+  # Tareas programadas (fase 4). "off" apaga una tarea: es lo que hacen los tests.
+  jobs:
+    watch-every: 30s
+    watch-delay: 1m
+    # Quartz: segundos minutos horas día-del-mes mes día-de-la-semana. Todos los días a las 6:00.
+    quality-cron: "0 0 6 * * ?"
+    time-zone: Europe/Madrid
 
 quarkus:
   http:
@@ -73,6 +80,15 @@ quarkus:
     info-title: mto-explorer
   swagger-ui:
     always-include: true
+
+# --- Tests -----------------------------------------------------------------------
+# Las tareas no se disparan solas en los tests: cada test las llama cuando las necesita, y así un
+# vigilante que importa en mitad de otro test no lo vuelve aleatorio.
+"%test":
+  mto:
+    jobs:
+      watch-every: "off"
+      quality-cron: "off"
 
 # --- Producción ------------------------------------------------------------------
 "%prod":

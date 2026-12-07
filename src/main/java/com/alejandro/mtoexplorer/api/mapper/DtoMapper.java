@@ -39,6 +39,11 @@ import com.alejandro.mtoexplorer.service.model.Page;
 import com.alejandro.mtoexplorer.service.model.ProfileDetail;
 import com.alejandro.mtoexplorer.api.dto.ImportEventDto;
 import com.alejandro.mtoexplorer.imports.event.ImportEvent;
+import com.alejandro.mtoexplorer.api.dto.JobDto;
+import com.alejandro.mtoexplorer.api.dto.QualitySnapshotDto;
+import com.alejandro.mtoexplorer.entity.QualitySnapshot;
+import com.alejandro.mtoexplorer.jobs.JobRun;
+import com.alejandro.mtoexplorer.jobs.JobStatus;
 
 import java.util.List;
 import java.util.function.Function;
@@ -150,6 +155,17 @@ public final class DtoMapper {
 
     public static MasterLoadDto toDto(MasterLoad l) {
         return new MasterLoadDto(l.fileName, l.lastModified, l.sizeBytes, l.loadedAt, l.rowCount, l.durationMs);
+    }
+
+    public static QualitySnapshotDto toDto(QualitySnapshot s) {
+        return new QualitySnapshotDto(s.snapshotDate, s.takenAt, s.ep, s.profiles, s.profilesToReview,
+                s.cantilevers, s.cantileversToReview, s.unrecognized);
+    }
+
+    public static JobDto toDto(JobStatus job) {
+        JobRun run = job.lastRun();
+        return new JobDto(job.identity(), job.description(), job.nextFireTime(), job.paused(),
+                run == null ? null : new JobDto.LastRun(run.at(), run.outcome().name(), run.detail()));
     }
 
     public static ImportResultDto toDto(FileImportResult r) {
