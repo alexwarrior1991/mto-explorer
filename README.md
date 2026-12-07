@@ -25,6 +25,9 @@ MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev
 
 Tests: `./mvnw verify`.
 
+Una pasada a mano por todo, fase a fase, con los comandos y lo que debe salir:
+[docs/probar.md](docs/probar.md).
+
 ## Los datos no van al repositorio
 
 Los maestros son de ingeniería. El `.gitignore` excluye cualquier `.xlsx`, y la aplicación los lee
@@ -40,7 +43,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 1 | Cargar los Excel en PostgreSQL y servirlos por REST | Dev Services, `@ConfigMapping`, Flyway, Panache reactivo, Mutiny (`Uni`), REST, validación, OpenAPI, `@QuarkusTest` | [fase-1.md](docs/fase-1.md) |
 | 2 | Caché en Redis y avisos en directo de las importaciones | `@CacheResult`, invalidación con eventos CDI, `Multi` caliente, SSE | [fase-2.md](docs/fase-2.md) |
 | 3 | Servicio gRPC (unario, streaming y bidireccional) y cliente | `.proto`, `@GrpcService`, stubs Mutiny, `Status`, interceptores, `@GrpcClient`, `grpcurl` | [fase-3.md](docs/fase-3.md) |
-| 4 | Recargar cuando cambia un Excel; foto diaria de calidad | `@Scheduled`, cron, ejecución concurrente | pendiente |
+| 4 | Recargar cuando cambia un Excel; foto diaria de calidad; ver y pausar las tareas | `@Scheduled` (`every`, `cron`, `"off"`), `concurrentExecution`, `skipExecutionIf`, el bean `Scheduler`, sus eventos CDI | [fase-4.md](docs/fase-4.md) |
 | 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, Ollama en local | pendiente |
 
 Las dependencias de todas las fases ya están en el `pom.xml`. LangChain4j está apagado en
@@ -80,8 +83,11 @@ Por capas: cada una solo conoce la de debajo.
   ├── event/      el evento MastersImported y el canal en directo (ImportFeed) para el SSE
   └── MasterImportService   qué importar y cuándo; puente bloqueante → reactivo
 
+  jobs/           tareas programadas (@Scheduled): el vigilante de los Excel, la foto diaria de
+                  calidad, y JobMonitor / JobControl para verlas y pausarlas desde /api/jobs
+
   config/  configuración tipada (mto.*)      kp/    puntos kilométricos
-  jobs/    fase 4                            ai/    fase 5
+  ai/      fase 5
 ```
 
 `src/main/resources/db/migration/` tiene las migraciones Flyway, y `docs/maestros.md` las hojas y
@@ -135,8 +141,9 @@ Se cachean con `@CacheResult` los agregados que recorren tablas enteras y solo c
 ### Importaciones en directo (SSE)
 
 `GET /api/loads/events` deja la conexión abierta y manda un evento `import` por cada fichero
-importado, venga de donde venga la importación (el arranque, `POST /api/loads` o, en la fase 4, el
-Scheduler). Además manda `connected` al conectar y un comentario `: ping` cada 25 s.
+importado, venga de donde venga la importación (el arranque, `POST /api/loads` o el vigilante del
+Scheduler). Una importación que no carga nada (los dos ficheros `UNCHANGED`) no avisa. Además manda
+`connected` al conectar y un comentario `: ping` cada 25 s.
 
 ```bash
 curl -N localhost:8090/api/loads/events      # en una terminal
@@ -163,6 +170,22 @@ Los errores salen como `Status` (`GrpcExceptionMapper`): `NOT_FOUND`, `INVALID_A
 grpcurl -plaintext localhost:8090 list
 grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:8090 mto.explorer.v1.Infrastructure/GetProfile
 ```
+
+### Tareas programadas
+
+| Tarea (`identity`) | Cuándo | Qué hace |
+|---|---|---|
+| `master-watch` | cada `mto.jobs.watch-every` (30 s), la primera un minuto después de arrancar | `importIfChanged()`: recarga el Excel que ha cambiado. Método `void`, en un hilo de trabajo (la importación bloquea) |
+| `quality-snapshot` | `mto.jobs.quality-cron` (las 6:00 de `mto.jobs.time-zone`, Madrid) | guarda la calidad de cada paquete en `quality_snapshot`, una fila por paquete y día. Devuelve `Uni<Void>`: corre en el event loop |
+
+- Las dos con `concurrentExecution = SKIP`: si una ejecución sigue en marcha, la siguiente se salta.
+- `"off"` apaga una tarea (en YAML, entre comillas). En `%test` están las dos apagadas y los tests
+  las llaman a mano.
+- `GET /api/jobs` las lista con su siguiente ejecución y cómo acabó la última (`JobMonitor` escucha
+  los eventos `SuccessfulExecution`, `FailedExecution` y `SkippedExecution`). `POST
+  /api/jobs/{id}/pause` y `/resume` las paran sin reiniciar.
+- `GET /api/quality/{ep}/history?days=30` da la serie de fotos de un paquete, y `POST
+  /api/quality/snapshots` saca la de hoy sin esperar.
 
 ### Dónde hay `Multi`
 
@@ -192,6 +215,8 @@ grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:809
 | API | `ExplorerApiTest`, `SectioningApiTest`, `ProblemDetailsTest`, `ProfileStreamTest` | `@QuarkusTest` + RestAssured |
 | SSE | `ImportEventsSseTest` | `HttpClient` de Java leyendo el stream línea a línea |
 | gRPC | `InfrastructureGrpcServiceTest` (y `ProtoMapperTest`, `GrpcExceptionMapperTest`, unitarios) | `@QuarkusTest` + `@GrpcClient`: el cliente de Mutiny llama al servidor por la red |
+| Tareas | `MasterWatchJobTest`, `QualitySnapshotJobTest`, `QualityHistoryApiTest` (y `QualityHistoryServiceTest`, `DataDirMissingTest`, `JobMonitorTest`, unitarios) | `@QuarkusTest` con las tareas en `"off"`: el test llama al método `@Scheduled` cuando quiere |
+| Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
 
 ## Imagen nativa
 

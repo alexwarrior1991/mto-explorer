@@ -42,6 +42,9 @@ public class QualityHistoryService {
      * <p>La calidad sale de {@link QualityService#perExecutionPackage()}, que está cacheada; la caché
      * se vacía al importar, así que es la de los datos actuales. Su {@code @WithSession} usa la
      * sesión de esta transacción en vez de abrir otra.
+     *
+     * <p>Sin datos (la base de datos vacía, o el arranque todavía importando) no toca nada y devuelve
+     * una lista vacía: si borrara antes de mirar, dejaría el día sin la foto que ya tenía.
      */
     @WithTransaction
     public Uni<List<QualitySnapshot>> takeSnapshot() {
@@ -49,8 +52,11 @@ public class QualityHistoryService {
         Instant now = clock.instant();
         return quality.perExecutionPackage()
                 .map(all -> all.stream().map(q -> snapshot(today, now, q)).toList())
-                .call(() -> snapshots.deleteDay(today))
-                .call(this::persistAll);
+                .call(list -> list.isEmpty() ? Uni.createFrom().voidItem() : replaceDay(today, list));
+    }
+
+    private Uni<Void> replaceDay(LocalDate day, List<QualitySnapshot> list) {
+        return snapshots.deleteDay(day).chain(() -> persistAll(list));
     }
 
     /**
@@ -61,13 +67,7 @@ public class QualityHistoryService {
         return snapshots.history(ep, LocalDate.now(clock).minusDays(days - 1L));
     }
 
-    /**
-     * Como en MasterStore: Panache falla al persistir una lista vacía (una base de datos sin datos).
-     */
     private Uni<Void> persistAll(List<QualitySnapshot> list) {
-        if (list.isEmpty()) {
-            return Uni.createFrom().voidItem();
-        }
         return Panache.getSession().chain(session -> session.persistAll(list.toArray()));
     }
 

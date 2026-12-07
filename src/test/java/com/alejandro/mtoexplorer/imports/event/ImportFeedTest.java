@@ -47,15 +47,26 @@ class ImportFeedTest {
 
     @Test
     void aLateSubscriberDoesNotReceiveWhatHappenedBefore() {
-        imports.importIfChanged();
+        imports.importAll();
 
         AssertSubscriber<ImportEvent> late = feed.events().subscribe().withSubscriber(AssertSubscriber.create(10));
-        imports.importIfChanged();
+        imports.importAll();
 
         List<ImportEvent> events = late.awaitItems(2).getItems();
-        assertEquals(2, events.size());
-        assertEquals(List.of(Status.UNCHANGED, Status.UNCHANGED),
-                events.stream().map(e -> e.result().status()).toList());
+        assertEquals(2, events.size(), "solo los de la segunda importación");
         late.cancel();
+    }
+
+    /** El vigilante de la fase 4 pregunta cada 30 s: si nada ha cambiado, no se avisa a nadie. */
+    @Test
+    void anImportThatLoadsNothingPublishesNothing() {
+        AssertSubscriber<ImportEvent> subscriber = feed.events().subscribe().withSubscriber(AssertSubscriber.create(10));
+
+        assertEquals(List.of(Status.UNCHANGED, Status.UNCHANGED),
+                imports.importIfChanged().stream().map(r -> r.status()).toList());
+
+        // El evento se publica en el mismo hilo que importa: si lo hubiera, ya habría llegado.
+        subscriber.assertHasNotReceivedAnyItem();
+        subscriber.cancel();
     }
 }
