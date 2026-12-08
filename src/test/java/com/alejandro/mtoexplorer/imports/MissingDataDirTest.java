@@ -5,6 +5,7 @@ import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.Map;
 
 import static io.restassured.RestAssured.given;
@@ -18,10 +19,12 @@ import static org.hamcrest.Matchers.everyItem;
 @TestProfile(MissingDataDirTest.EmptyDataDir.class)
 class MissingDataDirTest {
 
+    private static final String DATA_DIR = "/carpeta/que/no/existe";
+
     public static class EmptyDataDir implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of("mto.data-dir", "/carpeta/que/no/existe");
+            return Map.of("mto.data-dir", DATA_DIR);
         }
     }
 
@@ -33,6 +36,7 @@ class MissingDataDirTest {
                 .then().statusCode(200)
                 .body("file", contains("lov-master.xlsx", "profile-master.xlsx"))
                 .body("status", contains("MISSING", "MISSING"))
-                .body("detail", everyItem(containsString("/carpeta/que/no/existe")));
+                // Path.of y no el texto: el mensaje lleva el separador del sistema ("\" en Windows).
+                .body("detail", everyItem(containsString(Path.of(DATA_DIR).toString())));
     }
 }
