@@ -67,13 +67,37 @@ quarkus:
         port: 8090
 
   # --- LangChain4j (fase 5) ------------------------------------------------------
-  # Apagado hasta la fase 5: si no, Dev Services descargaría un modelo de varios GB al arrancar.
+  # El modelo corre en Ollama, en esta máquina: los datos de ingeniería no salen de ella. Ollama se
+  # instala y arranca aparte, y el modelo se descarga una vez: ollama pull qwen3:8b
   langchain4j:
+    # Que no tarde más de esto en contestar (con varias herramientas, en CPU, puede ser un rato).
+    timeout: 3m
+    # Cuántos mensajes recuerda cada conversación. Las llamadas a herramientas y sus resultados
+    # también cuentan: con pocos, el asistente olvida la pregunta mientras consulta.
+    chat-memory:
+      memory-window:
+        max-messages: 30
+    # Dev Services arrancaría Ollama en Docker y descargaría el modelo (varios GB) si no encuentra uno
+    # en localhost:11434. Mejor a mano: se ve qué se instala.
     devservices:
       enabled: false
     ollama:
       devservices:
         enabled: false
+      base-url: ${OLLAMA_URL:http://localhost:11434}
+      chat-model:
+        # Uno que sepa usar herramientas (tools). qwen3:4b o llama3.2 si la máquina va justa.
+        model-id: ${MTO_AI_MODEL:qwen3:8b}
+        # 0: la respuesta más probable. Para consultar datos no queremos creatividad.
+        temperature: 0
+        model-options:
+          # Contexto en tokens. El de Ollama por defecto (4096) se llena con unas pocas consultas.
+          num-ctx: 16384
+          # qwen3 "piensa" en voz alta antes de contestar: más lento y no aporta para consultas.
+          think: false
+        # true para ver en el log lo que se manda al modelo y lo que contesta (herramientas incluidas).
+        log-requests: false
+        log-responses: false
 
   # --- OpenAPI -------------------------------------------------------------------
   smallrye-openapi:

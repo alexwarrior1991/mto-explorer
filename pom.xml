@@ -119,8 +119,9 @@
         </dependency>
 
         <!-- ===== LangChain4j (fase 5) =====
-             Ollama en local: los datos de ingeniería no salen de la máquina. Su Dev Services
-             (que descarga el modelo) está apagado en application.yml hasta la fase 5. -->
+             Ollama en local: los datos de ingeniería no salen de la máquina. Ollama se instala
+             aparte; su Dev Services (que descargaría el modelo en Docker) está apagado en
+             application.yml. Ver docs/fase-5.md. -->
         <dependency>
             <groupId>io.quarkiverse.langchain4j</groupId>
             <artifactId>quarkus-langchain4j-ollama</artifactId>

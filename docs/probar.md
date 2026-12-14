@@ -14,6 +14,8 @@ ejemplo son los de los maestros actuales: si los Excel cambian, cambian ellos.
   `go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest`).
 - Los dos maestros en una carpeta: `lov-master.xlsx` y `profile-master.xlsx` (en
   `mto-configuration/data`).
+- Para la fase 5, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
+  qwen3:8b`). Los tests no lo necesitan.
 
 ### Los tests primero
 ```bash
@@ -55,7 +57,8 @@ docker exec -it <contenedor-redis> redis-cli --scan --pattern 'mto-explorer:*'
 Interfaces web:
 - Swagger UI: <http://localhost:8090/q/swagger-ui>: todos los endpoints REST, con un botón para
   probarlos.
-- Dev UI: <http://localhost:8090/q/dev-ui>: configuración, Flyway, cachés, gRPC y Scheduler.
+- Dev UI: <http://localhost:8090/q/dev-ui>: configuración, Flyway, cachés, gRPC, Scheduler y
+  LangChain4j.
 
 ---
 
@@ -325,5 +328,82 @@ para pausarlas.
 
 ---
 
-## Fase 5
-Pendiente: el asistente con LangChain4j y Ollama.
+## Fase 5. Asistente (LangChain4j + Ollama)
+
+La guía, con el porqué de cada pieza: [fase-5.md](fase-5.md).
+
+### 5.1 Ollama
+```bash
+ollama pull qwen3:8b                                   # una vez; o qwen3:4b si la máquina va justa
+curl -s localhost:11434/api/tags | jq '.models[].name'  # "qwen3:8b"
+```
+En Windows, Ollama se queda en la bandeja del sistema. Con otro modelo, arranca con
+`MTO_AI_MODEL=qwen3:4b` (en IntelliJ, en las variables de entorno, junto a `MTO_DATA_DIR`).
+
+### 5.2 Preguntar
+```bash
+ask() { curl -s -X POST $B/api/assistant -H 'Content-Type: application/json' -d "$1" | jq; }
+
+ask '{"question":"¿Qué paquetes hay y cuántos perfiles tiene cada uno?"}'
+```
+```json
+{ "conversation": "3f2c…", "answer": "Hay 12 paquetes: …" }
+```
+- La primera pregunta tarda más: Ollama carga el modelo en memoria. En CPU, una respuesta con
+  herramientas puede tardar de 10 a 60 s.
+- `conversation` es el id de la conversación: con él, el asistente recuerda lo hablado.
+
+Más preguntas, y con qué comprobarlas:
+
+| Pregunta | El asistente usa | Compruébalo con |
+|---|---|---|
+| ¿Qué vías tiene EP6? | `tracks` | `curl -s $B/api/eps/EP6/tracks \| jq '.[].name'` |
+| ¿Cuántos perfiles tiene la TRACK 1 de EP11A? | `profiles` | `curl -s "$B/api/profiles?ep=EP11A&track=TRACK%201&size=1" \| jq .total` (201) |
+| Dame la ficha del perfil 3 de la TRACK 1 de EP11A | `profile` | `curl -s "$B/api/profiles/EP11A/TRACK%201/3" \| jq` |
+| ¿Qué queda por revisar en EP11A? | `quality` | `curl -s $B/api/quality/EP11A \| jq` |
+| ¿Qué perfiles de EP11A entre el PK 1+000 y el 2+000 están por revisar? | `profiles` con `kpFrom`, `kpTo` y `toReview` | `curl -s "$B/api/profiles?ep=EP11A&kpFrom=1%2B000&kpTo=2%2B000&toReview=true" \| jq .total` |
+| ¿Cuántos seccionadores tiene EP11A? | `disconnectors` | `curl -s "$B/api/sectioning/disconnectors?ep=EP11A" \| jq length` (26) |
+| ¿Qué aisladores de sección hay en EP11A y de qué tipo son? | `sectionInsulators` | `curl -s "$B/api/sectioning/section-insulators?ep=EP11A" \| jq length` (11, todos `TRACK_CONNECTION`) |
+| ¿Y la TRACK 1 de EP6? | `tracks` y luego `profiles` | En EP6 no hay «TRACK 1» a secas: tiene que buscar el nombre (`TRACK 1 RISHPON-HERZLIYA`) o decir que no existe |
+| ¿Qué tal está EP99? | `quality` | Tiene que decir que no existe, no inventárselo |
+
+### 5.3 Una conversación
+```bash
+C=$(curl -s -X POST $B/api/assistant -H 'Content-Type: application/json' \
+      -d '{"question":"¿Cuántos seccionadores tiene EP11A?"}' | jq -r .conversation)
+ask "{\"conversation\":\"$C\",\"question\":\"¿Cuáles de ellos unen dos vías?\"}"     # 4
+curl -i -X DELETE $B/api/assistant/$C                                                 # 204
+ask "{\"conversation\":\"$C\",\"question\":\"¿Y de esos cuántos están abiertos?\"}"   # ya no sabe de qué hablas
+```
+Para comprobar los 4: `curl -s "$B/api/sectioning/disconnectors?ep=EP11A" | jq '[.[] | select(.connectedTrack)] | length'`.
+
+### 5.4 Ver qué hace el modelo
+En `application.yml`, `log-requests: true` y `log-responses: true` (en Dev Mode se aplica en la
+siguiente petición). En el log sale cada llamada a Ollama:
+- La petición lleva el mensaje de sistema, la memoria y las 7 herramientas en JSON Schema.
+- Una respuesta con `tool_calls` es el modelo pidiendo una herramienta, con sus argumentos.
+- La siguiente petición lleva el resultado (`"role" : "tool"`).
+
+Una pregunta con dos herramientas son tres llamadas.
+
+### 5.5 Errores
+```bash
+ask '{"question":" "}'                       # 400 /problems/validation
+# Cierra Ollama (bandeja del sistema → Quit) y:
+ask '{"question":"hola"}'                    # 503 /problems/assistant-unavailable: "… Connection refused …"
+# Con un modelo que no tienes:
+#   MTO_AI_MODEL=noexiste:1b ./mvnw quarkus:dev
+ask '{"question":"hola"}'                    # 503: "… model "noexiste:1b" not found … ollama pull noexiste:1b"
+```
+Si preguntas por un perfil que no existe, la respuesta es 200: el «No existe el perfil …» vuelve al
+modelo, que te lo cuenta. En el log no sale ningún ERROR (`MasterAssistant.toolFailed`).
+
+### 5.6 Dev UI
+<http://localhost:8090/q/dev-ui>, tarjeta *LangChain4j*:
+- *AI Services*: `MasterAssistant` con sus herramientas.
+- *Tools*: las 7 herramientas con su descripción, que es lo que ve el modelo.
+- *Chat*: hablar con el modelo desde el navegador. Marca *Show tool-related messages* para ver las
+  llamadas a herramientas.
+
+**Tests de la fase:** `MasterToolsTest`, `AssistantApiTest`, `MasterAssistantTest`. Ninguno necesita
+Ollama: `ScriptedChatModel` hace de modelo.

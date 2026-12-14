@@ -5,12 +5,15 @@ hecho con **Quarkus** para aprenderlo con datos reales.
 
 **No depende del ecosistema MTO**: no habla con `mto-configuration`, ni con RabbitMQ, ni con
 Keycloak. Lee los mismos Excel que genera `mto-configuration/data/tools` y los sirve para
-consultarlos.
+consultarlos, también en lenguaje natural con un modelo que corre en local (Ollama).
 
 ## Requisitos
 
 - Java 21 o superior.
 - Docker arrancado: Dev Services levanta PostgreSQL y Redis en desarrollo y en los tests.
+- Para el asistente (fase 5), [Ollama](https://ollama.com/download) con un modelo descargado:
+  `ollama pull qwen3:8b`. Sin él la aplicación arranca igual y `POST /api/assistant` responde 503.
+  Los tests no lo necesitan.
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -44,10 +47,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 2 | Caché en Redis y avisos en directo de las importaciones | `@CacheResult`, invalidación con eventos CDI, `Multi` caliente, SSE | [fase-2.md](docs/fase-2.md) |
 | 3 | Servicio gRPC (unario, streaming y bidireccional) y cliente | `.proto`, `@GrpcService`, stubs Mutiny, `Status`, interceptores, `@GrpcClient`, `grpcurl` | [fase-3.md](docs/fase-3.md) |
 | 4 | Recargar cuando cambia un Excel; foto diaria de calidad; ver y pausar las tareas | `@Scheduled` (`every`, `cron`, `"off"`), `concurrentExecution`, `skipExecutionIf`, el bean `Scheduler`, sus eventos CDI | [fase-4.md](docs/fase-4.md) |
-| 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, Ollama en local | pendiente |
-
-Las dependencias de todas las fases ya están en el `pom.xml`. LangChain4j está apagado en
-`application.yml` hasta la fase 5.
+| 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, memoria de conversación, `@HandleToolExecutionError`, Ollama en local, un `ChatModel` falso para los tests | [fase-5.md](docs/fase-5.md) |
 
 ## Estructura
 
@@ -86,8 +86,11 @@ Por capas: cada una solo conoce la de debajo.
   jobs/           tareas programadas (@Scheduled): el vigilante de los Excel, la foto diaria de
                   calidad, y JobMonitor / JobControl para verlas y pausarlas desde /api/jobs
 
+  ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService), sus herramientas
+                  (MasterTools, @Tool sobre los servicios) y AssistantService (conversaciones y
+                  fallos de Ollama → AssistantUnavailableException). Se usa desde api/
+
   config/  configuración tipada (mto.*)      kp/    puntos kilométricos
-  ai/      fase 5
 ```
 
 `src/main/resources/db/migration/` tiene las migraciones Flyway, y `docs/maestros.md` las hojas y
@@ -187,6 +190,32 @@ grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:809
 - `GET /api/quality/{ep}/history?days=30` da la serie de fotos de un paquete, y `POST
   /api/quality/snapshots` saca la de hoy sin esperar.
 
+### Asistente (LangChain4j + Ollama)
+
+`POST /api/assistant` con `{"question": "…"}` contesta en lenguaje natural con los datos de los
+maestros. El modelo corre en Ollama, en `localhost:11434`: los datos no salen de la máquina.
+
+```bash
+curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json' \
+  -d '{"question":"¿Cuántos seccionadores de EP11A unen dos vías?"}' | jq
+```
+
+- **`MasterAssistant`** es una interfaz `@RegisterAiService`: Quarkus la implementa. Lleva el mensaje
+  de sistema (contestar en español y solo con lo que digan las herramientas) y la memoria por
+  conversación (`@MemoryId`). Es `@ApplicationScoped`: con el `@RequestScoped` por defecto, la
+  memoria se borraría en cada petición.
+- **`MasterTools`**: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
+  seccionadores y aisladores) que llaman a los servicios y devuelven records planos. Son bloqueantes:
+  esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
+- Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice
+  al usuario (`MasterAssistant.toolFailed`, `@HandleToolExecutionError`).
+- Con Ollama apagado o el modelo sin descargar: **503** `/problems/assistant-unavailable`, con el
+  `ollama pull` que falta.
+- La conversación sigue con el `conversation` de la respuesta; `DELETE /api/assistant/{conversation}`
+  la olvida. La memoria está en RAM: un reinicio la borra.
+- Modelo y dirección: `MTO_AI_MODEL` (por defecto `qwen3:8b`) y `OLLAMA_URL`. Tiene que ser un modelo
+  que sepa usar herramientas.
+
 ### Dónde hay `Multi`
 
 - `GET /api/profiles/stream`: los perfiles en streaming (NDJSON). `ProfileService.stream` pide
@@ -217,6 +246,8 @@ grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:809
 | gRPC | `InfrastructureGrpcServiceTest` (y `ProtoMapperTest`, `GrpcExceptionMapperTest`, unitarios) | `@QuarkusTest` + `@GrpcClient`: el cliente de Mutiny llama al servidor por la red |
 | Tareas | `MasterWatchJobTest`, `QualitySnapshotJobTest`, `QualityHistoryApiTest` (y `QualityHistoryServiceTest`, `DataDirMissingTest`, `JobMonitorTest`, unitarios) | `@QuarkusTest` con las tareas en `"off"`: el test llama al método `@Scheduled` cuando quiere |
 | Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
+| Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
+| Asistente | `AssistantApiTest` | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama |
 
 ## Imagen nativa
 
