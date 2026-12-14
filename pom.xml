@@ -119,12 +119,17 @@
         </dependency>
 
         <!-- ===== LangChain4j (fase 5) =====
-             Ollama en local: los datos de ingeniería no salen de la máquina. Ollama se instala
-             aparte; su Dev Services (que descargaría el modelo en Docker) está apagado en
-             application.yml. Ver docs/fase-5.md. -->
+             Ollama en local, por defecto: los datos de ingeniería no salen de la máquina. Ollama se
+             instala aparte; su Dev Services (que descargaría el modelo en Docker) está apagado en
+             application.yml. Claude (Anthropic) es opcional, con MTO_AI_PROVIDER=anthropic: entonces
+             los resultados de las herramientas salen de la máquina. Ver docs/fase-5.md. -->
         <dependency>
             <groupId>io.quarkiverse.langchain4j</groupId>
             <artifactId>quarkus-langchain4j-ollama</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkiverse.langchain4j</groupId>
+            <artifactId>quarkus-langchain4j-anthropic</artifactId>
         </dependency>
 
         <!-- ===== Base ===== -->

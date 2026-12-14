@@ -2,15 +2,16 @@
 
 **Objetivo:** preguntar por los maestros en lenguaje normal («¿cuántos seccionadores de EP11A unen
 dos vías?», «¿qué queda por revisar en EP6?») y que conteste con los datos de la base de datos, no con
-lo que se invente. El modelo corre en **Ollama, en tu máquina**: los datos de ingeniería no salen de
-ella.
+lo que se invente. Por defecto el modelo corre en **Ollama, en tu máquina**: los datos de ingeniería
+no salen de ella. Si no puedes instalar Ollama, puede contestar **Claude** (paso 8), a cambio de que
+los resultados de las herramientas salgan de tu máquina.
 
 **Qué aprendes:**
 - `@RegisterAiService`: una interfaz que Quarkus implementa al compilar.
 - `@SystemMessage`, `@UserMessage` y `@MemoryId`, y la memoria de conversación.
 - `@Tool` y `@P`: funciones que el modelo decide llamar.
 - `@HandleToolExecutionError`: qué recibe el modelo cuando una herramienta falla.
-- La configuración de Ollama.
+- La configuración de Ollama, y cambiar de proveedor (Ollama o Claude) con una variable de entorno.
 - Cómo esperar a servicios reactivos desde código bloqueante.
 - Cómo probar todo esto sin modelo, con un `ChatModel` falso como alternativa CDI.
 
@@ -269,11 +270,17 @@ Qué excepción sale en cada caso no se adivinó: se provocó, con Ollama apagad
 | Modelo sin descargar (Ollama da 404) | `ModelNotFoundException` | `model "qwen3:8b" not found, try pulling it first` |
 | Modelo sin herramientas (400) | `InvalidRequestException` | `… does not support tools` |
 | Tarda más que `timeout` | `ProcessingException` | `The timeout period of …ms has been exceeded while executing POST /api/chat …` |
+| Claude con una clave mala (401) | `AuthenticationException` | `{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}` |
 
-Las dos del medio heredan de `dev.langchain4j.exception.LangChain4jException`. Por eso el `catch`
-es `LangChain4jException | ProcessingException`. El `detail` del 503 dice qué hacer, con el modelo
-configurado: `… Comprueba que Ollama está arrancado y que el modelo está descargado: ollama pull
-qwen3:8b`.
+Las de LangChain4j (`ModelNotFoundException`, `InvalidRequestException`, `AuthenticationException`)
+heredan de `dev.langchain4j.exception.LangChain4jException`. Por eso el `catch` es
+`LangChain4jException | ProcessingException`. El `detail` del 503 dice qué hacer, según el proveedor
+(`AiProvider.hint`):
+
+- Ollama: `… (ollama, modelo qwen3:8b): Connection refused. Comprueba que Ollama está arrancado y
+  que el modelo está descargado: ollama pull qwen3:8b`.
+- Claude: `… (anthropic, modelo claude-haiku-5-5): … invalid x-api-key …. Comprueba la clave
+  (ANTHROPIC_API_KEY), que el modelo claude-haiku-5-5 existe y que hay salida a api.anthropic.com`.
 
 ⚠️ No es un 500: la aplicación está bien y la pregunta también. Es una dependencia que no está, y
 eso es un 503.
@@ -353,6 +360,8 @@ public class ScriptedChatModel implements ChatModel { … }
 | `MasterToolsTest` | Cada herramienta, con los maestros inventados: los records, el PK formateado, `"ep1"` y `""` aceptados, «no existe» y PK mal escrito como excepción | `@QuarkusTest` llamando al bean, sin modelo: el hilo del test es como el worker |
 | `AssistantApiTest` | La vuelta completa (pregunta → herramienta → base de datos → modelo → respuesta); que el modelo recibe las 7 herramientas y el mensaje de sistema; que un fallo de herramienta vuelve al modelo; la memoria por conversación y el `DELETE`; el 400; el 503 con Ollama sin modelo y con Ollama apagado | `ScriptedChatModel` + RestAssured |
 | `MasterAssistantTest` | Qué texto recibe el modelo cuando falla una herramienta: el mensaje de negocio, o uno genérico sin detalles internos | JUnit a secas: es un método estático |
+| `AssistantServiceTest` | El 503 de cada proveedor: `ollama pull` con Ollama, `ANTHROPIC_API_KEY` con Claude | Mockito, sin Quarkus: el asistente, `ExplorerConfig` y `Config` son mocks |
+| `AssistantWithClaudeTest` | La aplicación arranca con `mto.ai.provider=anthropic` y el 503 habla de la clave | `@TestProfile` (el proveedor es de build: hay que reiniciar Quarkus) + `ScriptedChatModel`, que también sustituye al modelo de Claude |
 
 > ⚠️ El resultado de una herramienta llega al modelo como **JSON con sangría**
 > (`"profilesToReview" : 1`). Un test que busca `"profilesToReview":1` en el texto falla. El test lo
@@ -361,9 +370,96 @@ public class ScriptedChatModel implements ChatModel { … }
 Lo que los tests **no** pueden demostrar es que un modelo de verdad elija bien la herramienta. Eso
 se prueba a mano (paso 6), y depende del modelo, del mensaje de sistema y de las descripciones.
 
+## Paso 8. Claude en vez de Ollama (opcional)
+
+Si no puedes instalar Ollama, o va demasiado lento, el asistente puede usar Claude a través de la API
+de Anthropic. El código del asistente y de las herramientas no cambia: solo cambia a quién se manda
+la conversación.
+
+### Antes de activarlo
+- ⚠️ **Los datos salen de tu máquina.** Claude no ve la base de datos, pero sí recibe lo que devuelven
+  las herramientas: nombres de vías y estaciones, PK, seccionadores, perfiles. Si los maestros son de
+  un cliente o de tu empresa, pregunta antes si se pueden mandar fuera. Por eso Ollama sigue siendo el
+  valor por defecto, y la aplicación lo avisa al arrancar con un `WARN`.
+- **La suscripción de claude.ai no sirve.** Una aplicación necesita una **clave de API**, que se saca
+  en <https://console.anthropic.com> con facturación aparte, por uso.
+- La red tiene que dejar salir a `api.anthropic.com` (HTTPS). Con un proxy corporativo puede que no.
+
+### Cómo se elige el proveedor
+Las dos extensiones (`quarkus-langchain4j-ollama` y `quarkus-langchain4j-anthropic`) están en el
+`pom.xml`. Con dos proveedores de modelo, LangChain4j necesita saber cuál usar:
+
+```yaml
+mto:
+  ai:
+    provider: ${MTO_AI_PROVIDER:ollama}       # ollama | anthropic
+
+quarkus:
+  langchain4j:
+    chat-model:
+      provider: ${mto.ai.provider}            # el mismo valor elige la extensión
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:sin-clave}
+      timeout: 1m
+      chat-model:
+        model-name: ${MTO_CLAUDE_MODEL:claude-haiku-5-5}
+        temperature: 0
+        max-tokens: 2048
+```
+
+- **Una sola variable** (`MTO_AI_PROVIDER`) decide las dos cosas: qué extensión crea el modelo y
+  qué sabe la aplicación de él. `ExplorerConfig.ai().provider()` es el enum `AiProvider`, y un valor
+  que no sea `ollama` ni `anthropic` impide arrancar. `AssistantService` lee el modelo de la propiedad
+  de ese proveedor (`AiProvider.modelProperty()`) y adapta el 503 (`AiProvider.hint`).
+- ⚠️ **`quarkus.langchain4j.chat-model.provider` es de build.** Se lee al arrancar `quarkus:dev` o
+  al empaquetar. Cambiar la variable con la aplicación arrancada no hace nada: hay que reiniciar
+  (`s` en la consola de Dev Mode). Por eso `AssistantWithClaudeTest` necesita un `@TestProfile`.
+- **Los valores por defecto de la extensión no sirven**, por eso se fijan:
+  - el modelo es un Claude 3 Haiku antiguo;
+  - el timeout, 10 s, se queda corto si encadena herramientas;
+  - `max-tokens`, 1024, corta una lista larga;
+  - la temperatura es 0.7.
+- **La clave nunca va en `application.yml`.** `sin-clave` solo evita que falte la propiedad cuando se
+  usa Ollama. Con Claude y sin clave, la API responde 401 y la aplicación da el 503 que lo dice.
+
+### Activarlo
+En IntelliJ, en la configuración de arranque, junto a `MTO_DATA_DIR` (o en un fichero `.env` en la
+raíz del proyecto, que está en `.gitignore`):
+
+```
+MTO_AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Al arrancar sale en el log:
+```
+WARN  [AssistantService] Asistente: anthropic, modelo claude-haiku-5-5. Lo que devuelven las herramientas sale de esta máquina
+```
+(con Ollama, `INFO … Asistente: Ollama, modelo qwen3:8b (en esta máquina)`).
+
+- **Modelo:** `claude-haiku-5-5` es rápido y barato, y de sobra para elegir entre 7 herramientas y
+  resumir lo que devuelven. Si se queda corto, `MTO_CLAUDE_MODEL=claude-sonnet-5-5`.
+- **Para ver qué se manda:** `quarkus.langchain4j.anthropic.chat-model.log-requests: true`. Es la mejor
+  forma de ver exactamente qué datos salen.
+- **Para volver a Ollama:** quita `MTO_AI_PROVIDER` (o pon `ollama`) y reinicia.
+
+### Cómo se comprobó sin clave
+Con un servidor falso que imita la API de mensajes de Anthropic (`POST /v1/messages`, en Python) y
+`quarkus.langchain4j.anthropic.base-url` apuntando a él:
+
+- La petición lleva la clave en `x-api-key`, las 7 herramientas, el mensaje de sistema,
+  `temperature: 0`, `max_tokens: 2048` y el modelo.
+- Cuando el servidor contesta con un `tool_use` de `quality`, la herramienta se ejecuta contra la base
+  de datos y su resultado vuelve en un `tool_result`.
+- Con un 401, el 503 dice que revises `ANTHROPIC_API_KEY`.
+
+Con la API de verdad no se ha probado. Es lo primero que hay que hacer al activarlo (paso 6, con las
+preguntas de [probar.md](probar.md)).
+
 ## Límites y siguientes pasos
 
-- **Lento en CPU.** Cada herramienta es otra vuelta al modelo. `log-requests` enseña cuántas hace.
+- **Lento en CPU.** Cada herramienta es otra vuelta al modelo. `log-requests` enseña cuántas hace. Con
+  Claude (paso 8) cada vuelta tarda poco, pero cada una se paga.
 - **Puede equivocarse.** Un modelo de 4–8B a veces no llama a la herramienta y contesta de memoria, o
   lee mal una lista larga. Las respuestas se comprueban contra la API normal.
 - **Memoria en RAM**, sin caducidad: para uso local basta. Un `ChatMemoryStore` en Redis la haría
@@ -377,9 +473,11 @@ se prueba a mano (paso 6), y depende del modelo, del mensaje de sistema y de las
 ---
 
 ## Fase 5 terminada cuando
-- `./mvnw verify` pasa (129 tests), sin Ollama.
+- `./mvnw verify` pasa (134 tests), sin Ollama ni clave de Anthropic.
 - Con Ollama y el modelo descargado, `POST /api/assistant` contesta con los mismos números que la
   API normal.
 - Con Ollama apagado, la respuesta es un 503 que dice qué hacer.
+- Opcional: con `MTO_AI_PROVIDER=anthropic` y una clave, contesta Claude con los mismos números.
 
-Con esto el plan está completo: REST, caché y SSE, gRPC, tareas programadas y un asistente local.
+Con esto el plan está completo: REST, caché y SSE, gRPC, tareas programadas y un asistente, en local
+por defecto.

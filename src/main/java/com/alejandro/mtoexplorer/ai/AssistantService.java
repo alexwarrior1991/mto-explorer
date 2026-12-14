@@ -1,10 +1,14 @@
 package com.alejandro.mtoexplorer.ai;
 
+import com.alejandro.mtoexplorer.config.ExplorerConfig;
 import dev.langchain4j.exception.LangChain4jException;
 import io.quarkiverse.langchain4j.ChatMemoryRemover;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.ws.rs.ProcessingException;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.config.Config;
+import org.jboss.logging.Logger;
 
 import java.util.UUID;
 
@@ -17,13 +21,31 @@ import java.util.UUID;
 @ApplicationScoped
 public class AssistantService {
 
+    private static final Logger LOG = Logger.getLogger(AssistantService.class);
+
     private final MasterAssistant assistant;
+    private final AiProvider provider;
     private final String model;
 
-    AssistantService(MasterAssistant assistant,
-                     @ConfigProperty(name = "quarkus.langchain4j.ollama.chat-model.model-id") String model) {
+    /**
+     * El modelo se lee de la propiedad de su proveedor ({@link AiProvider#modelProperty()}) con la API
+     * de MicroProfile Config: con {@code @ConfigProperty} habría que inyectar las dos, y la del
+     * proveedor que no se usa no dice nada.
+     */
+    AssistantService(MasterAssistant assistant, ExplorerConfig explorerConfig, Config config) {
         this.assistant = assistant;
-        this.model = model;
+        this.provider = explorerConfig.ai().provider();
+        this.model = config.getValue(provider.modelProperty(), String.class);
+    }
+
+    /** Que se vea al arrancar qué modelo contesta y si los datos salen de la máquina. */
+    void logProvider(@Observes StartupEvent event) {
+        if (provider == AiProvider.OLLAMA) {
+            LOG.infof("Asistente: Ollama, modelo %s (en esta máquina)", model);
+        } else {
+            LOG.warnf("Asistente: %s, modelo %s. Lo que devuelven las herramientas sale de esta máquina",
+                    provider.configName(), model);
+        }
     }
 
     /**
@@ -35,9 +57,10 @@ public class AssistantService {
         try {
             return new Answer(id, assistant.chat(id, question));
         } catch (LangChain4jException | ProcessingException e) {
-            // LangChain4jException: Ollama ha contestado con un error (modelo no descargado, sin
-            // herramientas…). ProcessingException: no se ha podido hablar con él (apagado, timeout).
-            throw new AssistantUnavailableException(model, e);
+            // LangChain4jException: el proveedor ha contestado con un error (modelo no descargado,
+            // clave mala, sin herramientas…). ProcessingException: no se ha podido hablar con él
+            // (Ollama apagado, sin red, timeout).
+            throw new AssistantUnavailableException(provider, model, e);
         }
     }
 

@@ -15,7 +15,7 @@ ejemplo son los de los maestros actuales: si los Excel cambian, cambian ellos.
 - Los dos maestros en una carpeta: `lov-master.xlsx` y `profile-master.xlsx` (en
   `mto-configuration/data`).
 - Para la fase 5, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
-  qwen3:8b`). Los tests no lo necesitan.
+  qwen3:8b`), o una clave de API de Anthropic para usar Claude (5.7). Los tests no necesitan ninguno.
 
 ### Los tests primero
 ```bash
@@ -328,9 +328,11 @@ para pausarlas.
 
 ---
 
-## Fase 5. Asistente (LangChain4j + Ollama)
+## Fase 5. Asistente (LangChain4j + Ollama o Claude)
 
-La guía, con el porqué de cada pieza: [fase-5.md](fase-5.md).
+La guía, con el porqué de cada pieza: [fase-5.md](fase-5.md). Por defecto contesta Ollama, en tu
+máquina (5.1). Si no puedes instalarlo, salta a 5.7 para usar Claude: el resto de la sección vale
+igual.
 
 ### 5.1 Ollama
 ```bash
@@ -405,5 +407,35 @@ modelo, que te lo cuenta. En el log no sale ningún ERROR (`MasterAssistant.tool
 - *Chat*: hablar con el modelo desde el navegador. Marca *Show tool-related messages* para ver las
   llamadas a herramientas.
 
-**Tests de la fase:** `MasterToolsTest`, `AssistantApiTest`, `MasterAssistantTest`. Ninguno necesita
-Ollama: `ScriptedChatModel` hace de modelo.
+### 5.7 Con Claude en vez de Ollama
+⚠️ Lo que devuelven las herramientas (vías, estaciones, PK, seccionadores…) sale de tu máquina hacia
+Anthropic. Antes, comprueba que puedes mandar esos datos fuera ([fase-5.md](fase-5.md), paso 8).
+
+1. Saca una clave de API en <https://console.anthropic.com>. La suscripción de claude.ai no sirve:
+   la API se factura aparte, por uso.
+2. Comprueba que tu red deja salir a Anthropic. Con una clave mala basta para ver que hay red:
+   ```bash
+   curl -s https://api.anthropic.com/v1/messages -H 'x-api-key: mala' \
+     -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{}' | jq .error.type
+   # "authentication_error": hay red. Un error de conexión o de proxy: no la hay.
+   ```
+3. En IntelliJ, en las variables de entorno de la configuración de arranque (o en `.env`):
+   ```
+   MTO_AI_PROVIDER=anthropic
+   ANTHROPIC_API_KEY=sk-ant-...
+   ```
+4. Arranca (o reinicia: el proveedor solo se lee al arrancar). En el log:
+   `WARN … Asistente: anthropic, modelo claude-haiku-5-5. Lo que devuelven las herramientas sale de esta máquina`.
+5. Repite 5.2–5.4. Las respuestas tienen que dar los mismos números, en 2–5 s en lugar de decenas.
+   Para ver lo que se manda: `quarkus.langchain4j.anthropic.chat-model.log-requests: true`.
+6. Errores:
+   ```bash
+   # Con ANTHROPIC_API_KEY=mala, o sin ella:
+   ask '{"question":"hola"}'      # 503: "(anthropic, modelo claude-haiku-5-5): … invalid x-api-key … Comprueba la clave (ANTHROPIC_API_KEY)…"
+   ```
+7. Otro modelo: `MTO_CLAUDE_MODEL=claude-sonnet-5-5`. Volver a Ollama: quita `MTO_AI_PROVIDER` y
+   reinicia.
+
+**Tests de la fase:** `MasterToolsTest`, `AssistantApiTest`, `MasterAssistantTest`,
+`AssistantServiceTest`, `AssistantWithClaudeTest`. Ninguno necesita Ollama ni una clave de Anthropic:
+`ScriptedChatModel` hace de modelo.

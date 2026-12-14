@@ -5,15 +5,17 @@ hecho con **Quarkus** para aprenderlo con datos reales.
 
 **No depende del ecosistema MTO**: no habla con `mto-configuration`, ni con RabbitMQ, ni con
 Keycloak. Lee los mismos Excel que genera `mto-configuration/data/tools` y los sirve para
-consultarlos, también en lenguaje natural con un modelo que corre en local (Ollama).
+consultarlos, también en lenguaje natural con un modelo que corre en local (Ollama) o, si se elige,
+con Claude.
 
 ## Requisitos
 
 - Java 21 o superior.
 - Docker arrancado: Dev Services levanta PostgreSQL y Redis en desarrollo y en los tests.
 - Para el asistente (fase 5), [Ollama](https://ollama.com/download) con un modelo descargado:
-  `ollama pull qwen3:8b`. Sin él la aplicación arranca igual y `POST /api/assistant` responde 503.
-  Los tests no lo necesitan.
+  `ollama pull qwen3:8b`. O, en su lugar, una clave de API de Anthropic para usar Claude
+  (`MTO_AI_PROVIDER=anthropic`). Sin ninguno la aplicación arranca igual y `POST /api/assistant`
+  responde 503. Los tests no necesitan ninguno.
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -193,7 +195,8 @@ grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:809
 ### Asistente (LangChain4j + Ollama)
 
 `POST /api/assistant` con `{"question": "…"}` contesta en lenguaje natural con los datos de los
-maestros. El modelo corre en Ollama, en `localhost:11434`: los datos no salen de la máquina.
+maestros. Por defecto el modelo corre en Ollama, en `localhost:11434`: los datos no salen de la
+máquina.
 
 ```bash
 curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json' \
@@ -215,6 +218,11 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   la olvida. La memoria está en RAM: un reinicio la borra.
 - Modelo y dirección: `MTO_AI_MODEL` (por defecto `qwen3:8b`) y `OLLAMA_URL`. Tiene que ser un modelo
   que sepa usar herramientas.
+- **Claude en vez de Ollama**: `MTO_AI_PROVIDER=anthropic` y `ANTHROPIC_API_KEY` (de
+  console.anthropic.com; la suscripción de claude.ai no sirve). Modelo: `MTO_CLAUDE_MODEL` (por
+  defecto `claude-haiku-5-5`). ⚠️ Lo que devuelven las herramientas sale de la máquina, y la aplicación
+  lo avisa al arrancar. El proveedor es una propiedad de build: se cambia reiniciando.
+  [fase-5.md](docs/fase-5.md), paso 8.
 
 ### Dónde hay `Multi`
 
@@ -247,7 +255,8 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
 | Tareas | `MasterWatchJobTest`, `QualitySnapshotJobTest`, `QualityHistoryApiTest` (y `QualityHistoryServiceTest`, `DataDirMissingTest`, `JobMonitorTest`, unitarios) | `@QuarkusTest` con las tareas en `"off"`: el test llama al método `@Scheduled` cuando quiere |
 | Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
-| Asistente | `AssistantApiTest` | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama |
+| Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
+| Asistente con Claude | `AssistantWithClaudeTest` | `@TestProfile` con `mto.ai.provider=anthropic` (es de build: reinicia Quarkus) + `ScriptedChatModel` |
 
 ## Imagen nativa
 

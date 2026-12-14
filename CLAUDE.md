@@ -16,8 +16,10 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
 - **Ningún Excel al repo** (`.gitignore` los excluye). Se leen de `MTO_DATA_DIR`. Los tests usan
   `MasterFixtures` (maestros inventados).
 - Persistencia **reactiva**: Hibernate Reactive + Panache. Flyway migra por JDBC al arrancar.
-- LangChain4j con **Ollama en local** (fase 5): los datos de ingeniería no salen de la máquina. Nunca
-  un proveedor en la nube, ni Dev Services de Ollama (descarga el modelo sin avisar).
+- LangChain4j con **Ollama en local por defecto** (fase 5): los datos de ingeniería no salen de la
+  máquina. Claude (Anthropic) es opcional y solo si se elige (`MTO_AI_PROVIDER=anthropic`): el valor
+  por defecto sigue siendo `ollama`, la clave nunca va al repo y la aplicación avisa al arrancar. Ningún
+  otro proveedor en la nube, ni Dev Services de Ollama (descarga el modelo sin avisar).
 - Columnas de los maestros: `docs/maestros.md`.
 - **Capas** (README, «Estructura»): los recursos de `api/` no tienen lógica ni tocan repositorios;
   los servicios no devuelven DTO ni saben de HTTP (lanzan excepciones de negocio, que `api/error`
@@ -44,10 +46,13 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
   el asistente se llama desde un worker: el recurso devuelve un tipo normal, no un `Uni`.
   `MasterAssistant` es `@ApplicationScoped` (la memoria dura entre peticiones), su `@SystemMessage` no
   lleva llaves (es Qute) y `toolFailed` decide qué recibe el modelo cuando una herramienta falla. Los
-  fallos de Ollama se traducen en `AssistantService` (503). Los tests no llaman a Ollama:
-  `ScriptedChatModel`.
+  fallos del modelo se traducen en `AssistantService` (503, con el consejo de `AiProvider`). El
+  proveedor es `mto.ai.provider` (de él sale `quarkus.langchain4j.chat-model.provider`, que es de
+  build); uno nuevo es un valor más de `AiProvider`, con su propiedad de modelo y su consejo. Los tests
+  no llaman a ningún modelo: `ScriptedChatModel`.
 
 ## Comandos
 - `MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev`
 - `./mvnw verify` (necesita Docker: Dev Services levanta PostgreSQL y Redis)
-- Para el asistente: `ollama pull qwen3:8b` (o `MTO_AI_MODEL=<otro>`); Ollama en `localhost:11434`
+- Para el asistente: `ollama pull qwen3:8b` (o `MTO_AI_MODEL=<otro>`); Ollama en `localhost:11434`.
+  Con Claude: `MTO_AI_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./mvnw quarkus:dev`
