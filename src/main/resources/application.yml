@@ -16,6 +16,10 @@ mto:
     # Quartz: segundos minutos horas día-del-mes mes día-de-la-semana. Todos los días a las 6:00.
     quality-cron: "0 0 6 * * ?"
     time-zone: Europe/Madrid
+  # El asistente (fase 5). ollama: el modelo corre en esta máquina (por defecto). anthropic: Claude,
+  # en la nube; lo que devuelven las herramientas sale de la máquina. Ver docs/fase-5.md, paso 8.
+  ai:
+    provider: ${MTO_AI_PROVIDER:ollama}
 
 quarkus:
   http:
@@ -67,9 +71,14 @@ quarkus:
         port: 8090
 
   # --- LangChain4j (fase 5) ------------------------------------------------------
-  # El modelo corre en Ollama, en esta máquina: los datos de ingeniería no salen de ella. Ollama se
-  # instala y arranca aparte, y el modelo se descarga una vez: ollama pull qwen3:8b
+  # Por defecto el modelo corre en Ollama, en esta máquina: los datos de ingeniería no salen de ella.
+  # Ollama se instala y arranca aparte, y el modelo se descarga una vez: ollama pull qwen3:8b
+  # Con MTO_AI_PROVIDER=anthropic contesta Claude (bloque anthropic, más abajo).
   langchain4j:
+    # Hay dos extensiones de modelo en el classpath (Ollama y Anthropic): esto dice cuál usa el
+    # asistente. Es de build: se lee al arrancar quarkus:dev o al empaquetar, no después.
+    chat-model:
+      provider: ${mto.ai.provider}
     # Que no tarde más de esto en contestar (con varias herramientas, en CPU, puede ser un rato).
     timeout: 3m
     # Cuántos mensajes recuerda cada conversación. Las llamadas a herramientas y sus resultados
@@ -96,6 +105,21 @@ quarkus:
           # qwen3 "piensa" en voz alta antes de contestar: más lento y no aporta para consultas.
           think: false
         # true para ver en el log lo que se manda al modelo y lo que contesta (herramientas incluidas).
+        log-requests: false
+        log-responses: false
+    # Claude, solo con MTO_AI_PROVIDER=anthropic. La clave se saca en console.anthropic.com (la
+    # suscripción de claude.ai no sirve para la API) y va en una variable de entorno o en .env,
+    # nunca aquí: "sin-clave" solo evita que falte la propiedad cuando no se usa.
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:sin-clave}
+      # El de la extensión (10s) se queda corto si el modelo encadena varias herramientas.
+      timeout: 1m
+      chat-model:
+        # El de la extensión es un Claude 3 Haiku antiguo. claude-sonnet-5-5 si se queda corto.
+        model-name: ${MTO_CLAUDE_MODEL:claude-haiku-5-5}
+        temperature: 0
+        # Lo más largo que puede contestar, en tokens (el de la extensión, 1024, corta una lista larga).
+        max-tokens: 2048
         log-requests: false
         log-responses: false
 

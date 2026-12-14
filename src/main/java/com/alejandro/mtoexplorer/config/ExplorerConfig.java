@@ -1,5 +1,6 @@
 package com.alejandro.mtoexplorer.config;
 
+import com.alejandro.mtoexplorer.ai.AiProvider;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 
@@ -49,5 +50,19 @@ public interface ExplorerConfig {
 
         /** La zona horaria del cron y del día de la foto. */
         ZoneId timeZone();
+    }
+
+    /** El asistente (fase 5). */
+    Ai ai();
+
+    /** mto.ai.*. */
+    interface Ai {
+
+        /**
+         * Dónde corre el modelo: {@code ollama} (en esta máquina) o {@code anthropic} (Claude, en la
+         * nube). Un valor que no sea ninguno de los dos impide arrancar.
+         */
+        @WithDefault("ollama")
+        AiProvider provider();
     }
 }
