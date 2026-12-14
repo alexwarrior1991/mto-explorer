@@ -10,6 +10,7 @@ public enum ProblemType {
     INVALID_PARAMETER("invalid-parameter", "Parámetro no válido", 400),
     VALIDATION("validation", "La petición no es válida", 400),
     INVALID_MASTER("invalid-master", "El maestro no tiene la forma esperada", 422),
+    ASSISTANT_UNAVAILABLE("assistant-unavailable", "El asistente no está disponible", 503),
     HTTP("http", "Error HTTP", 0),
     INTERNAL("internal", "Error interno", 500);
 

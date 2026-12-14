@@ -1,5 +1,6 @@
 package com.alejandro.mtoexplorer.api.error;
 
+import com.alejandro.mtoexplorer.ai.AssistantUnavailableException;
 import com.alejandro.mtoexplorer.imports.excel.MasterFormatException;
 import com.alejandro.mtoexplorer.kp.InvalidKpException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
@@ -55,6 +56,14 @@ public class ProblemMappers {
     @ServerExceptionMapper
     public Response invalidMaster(MasterFormatException e, UriInfo uri) {
         return problem(ProblemType.INVALID_MASTER, ProblemType.INVALID_MASTER.status(), e.getMessage(), uri, null);
+    }
+
+    /** El modelo no contesta: un 503 (es Ollama, no la petición) con lo que hay que arrancar o descargar. */
+    @ServerExceptionMapper
+    public Response assistantUnavailable(AssistantUnavailableException e, UriInfo uri) {
+        LOG.warn(e.getMessage());
+        return problem(ProblemType.ASSISTANT_UNAVAILABLE, ProblemType.ASSISTANT_UNAVAILABLE.status(), e.getMessage(),
+                uri, null);
     }
 
     /** Las de JAX-RS (ruta inexistente, método no permitido…): se respeta su código. */

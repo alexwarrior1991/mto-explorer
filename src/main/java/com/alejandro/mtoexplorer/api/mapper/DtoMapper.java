@@ -1,5 +1,7 @@
 package com.alejandro.mtoexplorer.api.mapper;
 
+import com.alejandro.mtoexplorer.ai.Answer;
+import com.alejandro.mtoexplorer.api.dto.AnswerDto;
 import com.alejandro.mtoexplorer.api.dto.CantileverDto;
 import com.alejandro.mtoexplorer.api.dto.DisconnectorDto;
 import com.alejandro.mtoexplorer.api.dto.EpOverviewDto;
@@ -186,5 +188,9 @@ public final class DtoMapper {
     public static ImportEventDto toDto(ImportEvent e) {
         FileImportResult r = e.result();
         return new ImportEventDto(e.at(), r.master(), r.file(), r.status().name(), r.rows(), r.durationMs(), r.detail());
+    }
+
+    public static AnswerDto toDto(Answer a) {
+        return new AnswerDto(a.conversation(), a.text());
     }
 }
