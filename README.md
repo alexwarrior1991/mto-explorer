@@ -54,6 +54,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 4 | Recargar cuando cambia un Excel; foto diaria de calidad; ver y pausar las tareas | `@Scheduled` (`every`, `cron`, `"off"`), `concurrentExecution`, `skipExecutionIf`, el bean `Scheduler`, sus eventos CDI | [fase-4.md](docs/fase-4.md) |
 | 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, memoria de conversación, `@HandleToolExecutionError`, Ollama en local, un `ChatModel` falso para los tests | [fase-5.md](docs/fase-5.md) |
 | 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
+| 7 | Que el asistente aguante a un modelo que falla: una pregunta a la vez, reintentar lo pasajero, dejar de llamar a quien no contesta | SmallRye Fault Tolerance (`@Bulkhead`, `@Retry`, `@CircuitBreaker`; por qué no `@Timeout`), excepciones reintentables de LangChain4j, configuración por método, métricas `ft.*`, `CircuitBreakerMaintenance` en los tests | [fase-7.md](docs/fase-7.md) |
 
 ## Estructura
 
@@ -104,7 +105,8 @@ Por capas: cada una solo conoce la de debajo.
 ```
 
 `src/main/resources/db/migration/` tiene las migraciones Flyway, y `docs/maestros.md` las hojas y
-columnas de los maestros.
+columnas de los maestros. `tools/fake_ollama.py` es un Ollama falso para provocar fallos a mano
+(fase 7).
 
 ### Relaciones
 
