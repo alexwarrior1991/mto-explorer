@@ -26,6 +26,10 @@ mal, la respuesta es un 503 sin más, y algunos problemas ni siquiera tienen eso
 Todo lo que aquí se dice que pasa se comprobó con la aplicación y el Ollama falso de
 `tools/fake_ollama.py`.
 
+La solución de referencia ya está en el código: `MasterAssistant.chat` (anotaciones y javadoc),
+`AssistantService`, `ProblemMappers`, `application.yml` y `AssistantFaultToleranceTest`. Si quieres
+escribir la tuya, léela después, para comparar.
+
 📖 <https://quarkus.io/guides/smallrye-fault-tolerance> ·
 <https://smallrye.io/docs/smallrye-fault-tolerance/6.11.5/index.html> (Quarkus 3.40 trae la 6.11.5) ·
 <https://docs.quarkiverse.io/quarkus-langchain4j/dev/guide-fault-tolerance.html>
@@ -277,12 +281,18 @@ Lo que se vio con Ollama apagado, `requestVolumeThreshold = 4` y `failureRatio =
 - **No todo error debería abrirlo.** Con `failOn` por defecto, cuatro «modelo no descargado» seguidos
   lo abren, y el usuario pasa de ver «ollama pull qwen3:8b» a ver «circuito abierto», que no dice qué
   hacer. Un error de configuración no es una caída.
+- **Ni estar ocupado.** El circuito está *fuera* del bulkhead (paso 1), así que ve sus rechazos como
+  excepciones, y para él una excepción es un fallo. Con `@Bulkhead(1)`, una pregunta que el modelo
+  está contestando y cuatro más a la vez: los rechazos llenan la ventana, el circuito se abre y la
+  quinta recibe «en pausa» con el modelo funcionando. Se comprobó con un test que fallaba así antes
+  de arreglarlo (`aBusyModelDoesNotOpenTheCircuit`).
 
 **Tu tarea**
 1. `@CircuitBreaker` en `chat`. Valores razonables para una persona usando el asistente: que se abra
    tras unos pocos fallos seguidos y esté abierto lo bastante para que Ollama pueda arrancar (decenas
    de segundos).
-2. Decide qué **no** cuenta como fallo (`skipOn`). La familia no reintentable es buena candidata.
+2. Decide qué **no** cuenta como fallo (`skipOn`). La familia no reintentable es buena candidata, y
+   `BulkheadException` también (el «Ojo» de arriba).
 3. `CircuitBreakerOpenException` → 503 con un mensaje distinto del de `assistant-unavailable`:
    - Que diga que el asistente ha fallado varias veces seguidas y que se volverá a intentar en un
      rato.
@@ -290,12 +300,22 @@ Lo que se vio con Ollama apagado, `requestVolumeThreshold = 4` y `failureRatio =
    - ¿Reutilizas `assistant-unavailable` con otro texto, o un tipo nuevo? Decídelo y razónalo en el
      javadoc.
 
-**Extra.** `@CircuitBreakerName("assistant")` da nombre al circuito. Con el bean
-`io.smallrye.faulttolerance.api.CircuitBreakerMaintenance` puedes:
-- consultar su estado: `currentState("assistant")`;
-- escuchar sus cambios: `onStateChange`.
+**Extra que no se puede hacer aquí: dar nombre al circuito.** En un bean normal,
+`@CircuitBreakerName("assistant")` le da nombre, y con el bean
+`io.smallrye.faulttolerance.api.CircuitBreakerMaintenance` se consulta su estado
+(`currentState("assistant")`) o se escuchan sus cambios (`onStateChange`): un
+`GET /api/assistant/status` sería un buen ejercicio. En `MasterAssistant` **no funciona**:
+- quarkus-langchain4j copia a `MasterAssistant$$QuarkusImpl` las anotaciones de
+  `org.eclipse.microprofile.faulttolerance` (`@Bulkhead`, `@Retry`, `@CircuitBreaker`…), y
+  `@CircuitBreakerName` es de SmallRye (`io.smallrye.faulttolerance.api`): se queda en la interfaz;
+- se ve con `javap -v` sobre la clase generada (`target/quarkus-app/quarkus/generated-bytecode.jar`):
+  están las tres de MicroProfile y falta la de SmallRye;
+- `currentState("assistant")` lanza `IllegalArgumentException: Circuit breaker 'assistant' doesn't
+  exist`, también después de usar el circuito.
 
-Un `GET /api/assistant/status` con el estado sería un buen ejercicio. No lo pongas en
+Lo que sí funciona con un circuito sin nombre es `resetAll()` (paso 8), y su estado está en la
+métrica `ft.circuitbreaker.state.current` (paso 7). Para tener nombre habría que poner la llamada al
+modelo detrás de un bean propio, y las anotaciones en él. Si lo haces, no lo pongas en
 `/q/health/ready`: un asistente caído no es motivo para que nadie deje de mandar peticiones al resto
 de la API.
 
@@ -430,8 +450,16 @@ Prometheus. Las que salieron en la prueba, todas con
 | `ft.bulkhead.calls.total` | `bulkheadResult` (`accepted`, `rejected`) | Preguntas aceptadas y rechazadas |
 | `ft.bulkhead.executionsRunning` | — | Preguntas en curso |
 
-En Prometheus los puntos pasan a `_`, como en la fase 6. Busca los nombres exactos en Grafana →
-*Explore* → Prometheus → *Metrics browser*, escribiendo `ft_`.
+En Prometheus los puntos pasan a `_`, como en la fase 6, y lo que estaba en *camelCase* se queda así.
+Los que salieron, en Grafana → *Explore* → Prometheus → *Metrics browser*, escribiendo `ft_`:
+`ft_invocations_total`, `ft_retry_calls_total`, `ft_retry_retries_total`,
+`ft_circuitbreaker_state_current`, `ft_circuitbreaker_state_total_milliseconds`,
+`ft_circuitbreaker_opened_total`, `ft_circuitbreaker_calls_total`, `ft_bulkhead_calls_total`,
+`ft_bulkhead_executionsRunning` y `ft_bulkhead_runningDuration_milliseconds_*`.
+
+Un rechazo del bulkhead que el circuito no cuenta (`skipOn`, paso 4) aparece en
+`ft_circuitbreaker_calls_total` como `circuitBreakerResult="success"`: para el circuito, `skipOn` es
+«salió bien».
 
 **Tu tarea.** Añade al panel `mto-explorer` (la fila «Asistente» de la fase 6) dos o tres paneles. Por
 ejemplo:
@@ -475,6 +503,8 @@ modelo de Ollama, y aquí el modelo es el guion). Cada intento de `@Retry` es ex
 | Se cierra | Lo anterior, esperar el `delay` de `%test`, texto | 200 |
 | `skipOn` | Varios `ModelNotFoundException` | El circuito sigue cerrado (siguen llegando al modelo) |
 | Bulkhead | Una pregunta bloqueada en el modelo y otra a la vez | La segunda, 503 `assistant-busy` con `Retry-After` |
+| Ocupado no es caído | Una bloqueada y más rechazadas que la ventana del circuito | Todas `assistant-busy`, y la siguiente llega al modelo |
+| `resetAll()` | Abrir el circuito y llamar a `resetAll()` | La siguiente llega al modelo: el `@BeforeEach` sirve aunque el circuito no tenga nombre |
 | La configuración aplica | — | Algo que solo es cierto con el valor de `%test` (p. ej., el circuito se cierra en ~1 s) |
 
 **El test del bulkhead** necesita dos peticiones a la vez:
@@ -533,7 +563,8 @@ En Grafana (paso 7), el panel del circuito se pone en rojo y vuelve a verde. En 
 ---
 
 ## Fase 7 terminada cuando
-- `./mvnw verify` pasa: los 144 tests de antes, con `resetAll()` donde haga falta, y los nuevos.
+- `./mvnw verify` pasa: los 144 tests de antes, con `resetAll()` donde haga falta, y los nuevos
+  (155 en la solución de referencia).
 - Tres preguntas a la vez con Ollama ocupado: una se contesta y las otras dos reciben 503
   `assistant-busy` con `Retry-After`, al momento.
 - Un 429 o un 500 pasajero no llega al usuario.

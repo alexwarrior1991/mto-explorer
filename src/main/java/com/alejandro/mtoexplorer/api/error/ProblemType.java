@@ -11,6 +11,8 @@ public enum ProblemType {
     VALIDATION("validation", "La petición no es válida", 400),
     INVALID_MASTER("invalid-master", "El maestro no tiene la forma esperada", 422),
     ASSISTANT_UNAVAILABLE("assistant-unavailable", "El asistente no está disponible", 503),
+    ASSISTANT_BUSY("assistant-busy", "El asistente está ocupado", 503),
+    ASSISTANT_PAUSED("assistant-paused", "El asistente está en pausa", 503),
     HTTP("http", "Error HTTP", 0),
     INTERNAL("internal", "Error interno", 500);
 

@@ -12,6 +12,7 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
+import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ProcessingException;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,9 +40,13 @@ class AssistantApiTest {
     @Inject
     ScriptedChatModel model;
 
+    @Inject
+    CircuitBreakerMaintenance breakers;
+
     @BeforeEach
     void reset() {
         model.reset();
+        breakers.resetAll();
     }
 
     @Test

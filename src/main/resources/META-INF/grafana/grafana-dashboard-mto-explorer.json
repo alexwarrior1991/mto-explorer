@@ -1,7 +1,7 @@
 {
   "title": "mto-explorer",
   "uid": "mto-explorer",
-  "description": "Fase 6: peticiones, importación, asistente y JVM de mto-explorer. Las trazas, en Explore > Tempo.",
+  "description": "Fases 6 y 7: peticiones, importación, asistente (y su tolerancia a fallos) y JVM de mto-explorer. Las trazas, en Explore > Tempo.",
   "tags": [
     "mto-explorer"
   ],
@@ -589,6 +589,233 @@
       "fieldConfig": {
         "defaults": {
           "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": true,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 15,
+      "title": "Tolerancia a fallos del asistente (fase 7)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 16,
+      "title": "Circuito del asistente",
+      "description": "ft.circuitbreaker.state.current de MasterAssistant.chat: 1 en el estado actual. Abierto: las preguntas fallan al momento (503 assistant-paused) durante mto.ai.circuit-open-seconds; medio abierto: la próxima pregunta es la de prueba.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 33
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(ft_circuitbreaker_state_current{service_name=\"mto-explorer\", state=\"open\"}) * 2 + max(ft_circuitbreaker_state_current{service_name=\"mto-explorer\", state=\"halfOpen\"})",
+          "legendFormat": "circuito",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Cerrado",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Medio abierto",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "Abierto",
+                  "color": "red",
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "noValue": "Sin preguntas aún",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 17,
+      "title": "Reintentos y circuito",
+      "description": "ft.retry.retries.total (reintentos de @Retry, sin contar el de LangChain4j dentro del modelo), ft.circuitbreaker.opened.total (veces que se abre) y ft.circuitbreaker.calls.total con circuitBreakerResult=circuitBreakerOpen (preguntas cortadas sin llegar al modelo).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 6,
+        "y": 33
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(ft_retry_retries_total{service_name=\"mto-explorer\"}[$__rate_interval]))",
+          "legendFormat": "reintentos"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(ft_circuitbreaker_opened_total{service_name=\"mto-explorer\"}[$__rate_interval]))",
+          "legendFormat": "se abre"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(ft_circuitbreaker_calls_total{service_name=\"mto-explorer\", circuitBreakerResult=\"circuitBreakerOpen\"}[$__rate_interval]))",
+          "legendFormat": "cortadas por el circuito"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": true,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 18,
+      "title": "Preguntas a la vez (bulkhead)",
+      "description": "ft.bulkhead.calls.total: aceptadas y rechazadas (503 assistant-busy) por el @Bulkhead de mto.ai.max-concurrent; ft.bulkhead.executionsRunning: las que el modelo está contestando ahora.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 15,
+        "y": 33
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (bulkheadResult) (increase(ft_bulkhead_calls_total{service_name=\"mto-explorer\"}[$__rate_interval]))",
+          "legendFormat": "{{bulkheadResult}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(ft_bulkhead_executionsRunning{service_name=\"mto-explorer\"})",
+          "legendFormat": "en curso"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,

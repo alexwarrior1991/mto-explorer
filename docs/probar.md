@@ -15,6 +15,7 @@ ejemplo son los de los maestros actuales: si los Excel cambian, cambian ellos.
 - Los dos maestros en una carpeta: `lov-master.xlsx` y `profile-master.xlsx` (en
   `mto-configuration/data`).
 - Para la fase 6, nada más: la imagen de Grafana LGTM (~2,9 GB) se descarga sola la primera vez.
+- Para la fase 7, Python 3 (para el Ollama falso de `tools/fake_ollama.py`).
 - Para la fase 5, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
   qwen3:8b`), o una clave de API de Anthropic para usar Claude (5.7). Los tests no necesitan ninguno.
 
@@ -537,3 +538,95 @@ fallar con `ReactiveConnectionPool` (por Quarkus 3.40.2).
 
 **Tests de la fase:** `ImportSamplerTest`, `ImportMetricsTest`, `TelemetryTest`. Ninguno necesita
 Grafana: `InMemoryTelemetry` guarda en memoria lo que en dev va al colector.
+
+---
+
+## Fase 7. Tolerancia a fallos (SmallRye Fault Tolerance)
+
+La guía, con lo que se midió y las trampas: [fase-7.md](fase-7.md). Para provocar fallos sin romper
+nada se usa un Ollama falso que hace lo que diga un fichero, y que se cambia sin reiniciar.
+
+### 7.1 Preparación
+Con el Ollama de verdad parado (ocupa el mismo puerto):
+```bash
+echo ok > /tmp/modo.txt
+python3 tools/fake_ollama.py 11434 /tmp/modo.txt          # en una terminal aparte
+MTO_DATA_DIR=… ./mvnw quarkus:dev                           # en otra
+```
+Cada petición que le llega sale en su consola (`#3 modo=… mensajes=2 …`): así se cuentan las llamadas
+al modelo de cada pregunta. Para preguntar viendo el código, el tiempo, `Retry-After` y el `type`
+(sustituye a la `ask` de 5.2; el segundo argumento es una etiqueta para las que van a la vez):
+```bash
+ask() { local f=/tmp/ask${2:-0} r
+        r=$(curl -s -D $f.h -o $f.b -w "${2:-} HTTP %{http_code} %{time_total}s" -X POST $B/api/assistant \
+              -H 'Content-Type: application/json' -d "{\"question\":\"${1:-hola}\"}")
+        echo "$r $(grep -i retry-after $f.h | tr -d '\r') $(jq -r '.type // .answer' $f.b)"; }
+```
+
+### 7.2 Un fallo pasajero no llega al usuario
+```bash
+echo failfirst:2:500 > /tmp/modo.txt; ask
+```
+`HTTP 200` en ~2 s, y en el falso **3** peticiones: el primer intento son dos (la llamada y el reintento
+de LangChain4j) y el segundo, el de `@Retry`, sale bien.
+
+### 7.3 Lo que no se arregla repitiendo, no se repite
+```bash
+echo 'err:404:model "qwen3:8b" not found, try pulling it first' > /tmp/modo.txt
+for i in 1 2 3 4 5; do ask; done
+```
+Las cinco: `HTTP 503` en milisegundos, `/problems/assistant-unavailable`, con `ollama pull` en el
+`detail`. En el falso, **una** petición por pregunta, y el circuito no se abre (`skipOn`): las cinco
+llegan al modelo.
+
+### 7.4 El circuito
+```bash
+# Para el Ollama falso (Ctrl+C) y pregunta varias veces:
+for i in 1 2 3 4 5 6; do ask; done
+```
+Las primeras, `/problems/assistant-unavailable` en ~0,6 s (`Connection refused`). Tras unos fallos, el
+circuito se abre y las siguientes son `/problems/assistant-paused` en milisegundos, con
+`Retry-After: 30`: ya no llegan al modelo. El número exacto de fallos depende de lo que haya en la
+ventana (las 4 últimas llamadas, contando los reintentos).
+
+Arranca otra vez el falso (`echo ok > /tmp/modo.txt` y el comando de 7.1), espera los 30 s y
+`ask`: `HTTP 200`. La primera pregunta tras la pausa es la de prueba; ha ido bien y el circuito se ha
+cerrado.
+
+Un 429 que no cede también lo abre: `echo 'err:429:saturado' > /tmp/modo.txt; ask` reintenta (cuenta
+las peticiones en el falso) y, si con los reintentos la ventana se llena de fallos, acaba en
+`assistant-paused` en lugar de `assistant-unavailable`.
+
+### 7.5 Una pregunta a la vez
+```bash
+echo sleep:5 > /tmp/modo.txt
+ask q1 1 & sleep 0.3; ask q2 2 & ask q3 3 & wait
+```
+```
+2 HTTP 503 0.009s Retry-After: 10 /problems/assistant-busy
+3 HTTP 503 0.009s Retry-After: 10 /problems/assistant-busy
+1 HTTP 200 5.013s Tarde, pero contesto.
+```
+Las rechazadas no abren el circuito: repite con más preguntas a la vez y después `echo ok >
+/tmp/modo.txt; ask`, que da `HTTP 200`. Con más sitio: `MTO_AI_MAX_CONCURRENT=3` al arrancar.
+
+### 7.6 En Grafana
+Panel **mto-explorer**, fila **Tolerancia a fallos del asistente (fase 7)**, con el rango en *Last 15
+minutes*:
+- *Circuito del asistente*: verde (Cerrado), rojo (Abierto) tras 7.4, naranja (Medio abierto) pasados
+  los 30 s hasta la pregunta de prueba.
+- *Reintentos y circuito*: los reintentos de 7.2, las veces que se abre y las preguntas cortadas.
+- *Preguntas a la vez (bulkhead)*: aceptadas, rechazadas (7.5) y en curso.
+
+Las métricas, en *Explore* → Prometheus: `ft_circuitbreaker_state_current`, `ft_retry_retries_total`,
+`ft_bulkhead_calls_total`… todas con
+`method="com.alejandro.mtoexplorer.ai.MasterAssistant$$QuarkusImpl.chat"`.
+
+En Tempo, `{ name = "langchain4j.aiservices.MasterAssistant.chat" }`: una pregunta reintentada tiene
+varios `completion` dentro.
+
+Al acabar: para el Ollama falso y vuelve a arrancar el de verdad.
+
+**Tests de la fase:** `AssistantFaultToleranceTest` (y `AssistantServiceTest`, unitario). Ninguno usa
+el Ollama falso: el modelo de los tests es `ScriptedChatModel`, que falla o espera cuando el guion lo
+dice.
