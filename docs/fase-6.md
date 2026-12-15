@@ -641,3 +641,5 @@ El Dev Service solo existe en `quarkus:dev`. En un despliegue:
   sus atributos y el evento «Excel leído», y sin miles de spans de SQL.
 - `GET /api/loads` y la traza dan la misma duración para cada maestro.
 - Una línea del log de la importación lleva `traceId=…`, y ese id abre su traza en Grafana.
+
+Siguiente: [fase 7](fase-7.md), que el asistente aguante a un modelo que falla.
