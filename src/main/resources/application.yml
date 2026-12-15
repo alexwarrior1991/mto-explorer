@@ -20,6 +20,10 @@ mto:
   # en la nube; lo que devuelven las herramientas sale de la máquina. Ver docs/fase-5.md, paso 8.
   ai:
     provider: ${MTO_AI_PROVIDER:ollama}
+    # Tolerancia a fallos (fase 7): preguntas a la vez, y segundos sin preguntar al modelo tras varios
+    # fallos seguidos. Llegan a Fault Tolerance en quarkus.fault-tolerance, más abajo.
+    max-concurrent: ${MTO_AI_MAX_CONCURRENT:1}
+    circuit-open-seconds: 30
 
 quarkus:
   http:
@@ -166,6 +170,20 @@ quarkus:
     console:
       format: "%d{HH:mm:ss,SSS} %-5p traceId=%X{traceId} [%c{3.}] (%t) %s%e%n"
 
+  # --- Tolerancia a fallos (fase 7) -----------------------------------------------
+  # Los números de las anotaciones de MasterAssistant.chat que dependen de mto.ai.*. El resto (qué se
+  # reintenta, qué abre el circuito) está en las anotaciones.
+  # ⚠️ La clave es la clase que genera Quarkus ($$QuarkusImpl), no la interfaz: con
+  # "…ai.MasterAssistant/chat" no se aplica nada y no avisa (AssistantFaultToleranceTest lo vigila).
+  # ⚠️ delay es un número en su delay-unit; "30s" impide arrancar.
+  fault-tolerance:
+    "com.alejandro.mtoexplorer.ai.MasterAssistant$$QuarkusImpl/chat":
+      bulkhead:
+        value: ${mto.ai.max-concurrent}
+      circuit-breaker:
+        delay: ${mto.ai.circuit-open-seconds}
+        delay-unit: seconds
+
   # --- OpenAPI -------------------------------------------------------------------
   smallrye-openapi:
     info-title: mto-explorer
@@ -180,6 +198,16 @@ quarkus:
     jobs:
       watch-every: "off"
       quality-cron: "off"
+    # El circuito se cierra en 1 s: un test puede abrirlo y verlo cerrarse sin esperar 30.
+    ai:
+      circuit-open-seconds: 1
+  # Reintentos sin espera: cada test que reintenta tardaría un segundo por intento.
+  quarkus:
+    fault-tolerance:
+      "com.alejandro.mtoexplorer.ai.MasterAssistant$$QuarkusImpl/chat":
+        retry:
+          delay: 0
+          jitter: 0
 
 # --- Producción ------------------------------------------------------------------
 "%prod":

@@ -64,5 +64,21 @@ public interface ExplorerConfig {
          */
         @WithDefault("ollama")
         AiProvider provider();
+
+        /**
+         * Cuántas preguntas puede atender el modelo a la vez (fase 7, el {@code @Bulkhead} de
+         * {@code MasterAssistant.chat}). Las que no caben se rechazan al momento con un 503. Ollama en CPU
+         * contesta de una en una: 1. Con Claude caben más, pero cada una se paga.
+         */
+        @WithDefault("1")
+        int maxConcurrent();
+
+        /**
+         * Cuántos segundos deja de preguntar al modelo tras varios fallos seguidos (fase 7, el
+         * {@code @CircuitBreaker} de {@code MasterAssistant.chat}). Es un número y no un
+         * {@code Duration} porque Fault Tolerance lo lee como número ({@code delay} + {@code delay-unit}).
+         */
+        @WithDefault("30")
+        int circuitOpenSeconds();
     }
 }

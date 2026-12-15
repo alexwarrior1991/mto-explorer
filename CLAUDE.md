@@ -64,10 +64,25 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
   se arregle quarkusio/quarkus#57067. Los tests leen lo exportado de `InMemoryTelemetry`, nunca de
   Grafana; los medidores del puente no se pueden leer (`NaN`), así que la lógica de una métrica se
   prueba con `SimpleMeterRegistry`.
+- **Tolerancia a fallos** (README, «Tolerancia a fallos»; `docs/fase-7.md`): solo en la llamada al
+  modelo, `MasterAssistant.chat`, con anotaciones de MicroProfile (`@Bulkhead`, `@Retry`,
+  `@CircuitBreaker`). Se reintenta solo `RetriableException` y se corta con `NonRetriableException`;
+  el circuito no cuenta `NonRetriableException` ni `BulkheadException` (`skipOn`). **Sin `@Timeout`**
+  (en un método síncrono no corta y duplica la llamada): el límite es `quarkus.langchain4j.timeout`.
+  Las excepciones de Fault Tolerance se traducen en `AssistantService` (`AssistantBusyException`,
+  `AssistantPausedException`) y salen como 503 con `Retry-After`. La configuración por método usa la
+  clase generada, `"…ai.MasterAssistant$$QuarkusImpl/chat"` (con la interfaz no aplica y no avisa), y
+  las duraciones son un número con su `*-unit`. Las anotaciones de SmallRye (`@CircuitBreakerName`…)
+  no llegan a esa clase: quarkus-langchain4j solo copia las de `org.eclipse.microprofile.faulttolerance`.
+  El circuito es uno para toda la aplicación, y los tests sin `@TestProfile` comparten aplicación: cada
+  clase de test que pregunta al asistente llama a `CircuitBreakerMaintenance.resetAll()` en su
+  `@BeforeEach`. Sin `@Fallback`: el 503 que dice qué
+  pasa es la respuesta honrada.
 
 ## Comandos
 - `MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev`
 - `./mvnw verify` (necesita Docker: Dev Services levanta PostgreSQL y Redis)
 - Grafana (fase 6): en `quarkus:dev`, enlace en la Dev UI (`admin`/`admin`)
+- Fallos del modelo a mano (fase 7): `python3 tools/fake_ollama.py 11434 /tmp/modo.txt` con Ollama parado
 - Para el asistente: `ollama pull qwen3:8b` (o `MTO_AI_MODEL=<otro>`); Ollama en `localhost:11434`.
   Con Claude: `MTO_AI_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./mvnw quarkus:dev`

@@ -5,9 +5,12 @@ import dev.langchain4j.exception.AuthenticationException;
 import dev.langchain4j.exception.ModelNotFoundException;
 import jakarta.ws.rs.ProcessingException;
 import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException;
+import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException;
 import org.junit.jupiter.api.Test;
 
 import java.net.ConnectException;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,12 +73,38 @@ class AssistantServiceTest {
         assertEquals(new Answer("c1", "buenas"), service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("c1", "hola"));
     }
 
+    @Test
+    void aFullBulkheadIsBusy() {
+        MasterAssistant assistant = mock(MasterAssistant.class);
+        when(assistant.chat(anyString(), anyString())).thenThrow(new BulkheadException("rejected from bulkhead"));
+
+        AssistantBusyException e = assertThrows(AssistantBusyException.class,
+                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask(null, "hola"));
+
+        assertEquals(AssistantService.BUSY_RETRY_AFTER, e.retryAfter());
+    }
+
+    @Test
+    void anOpenCircuitIsPausedForItsDelay() {
+        MasterAssistant assistant = mock(MasterAssistant.class);
+        when(assistant.chat(anyString(), anyString()))
+                .thenThrow(new CircuitBreakerOpenException("circuit breaker is open"));
+
+        AssistantPausedException e = assertThrows(AssistantPausedException.class,
+                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask(null, "hola"));
+
+        assertEquals(Duration.ofSeconds(30), e.retryAfter());
+        assertTrue(e.getMessage().contains("durante 30 s"), e.getMessage());
+        assertTrue(e.getMessage().endsWith("ollama pull qwen3:8b"), e.getMessage());
+    }
+
     /** Lee el modelo de la propiedad de su proveedor, como en la aplicación. */
     private static AssistantService service(MasterAssistant assistant, AiProvider provider, String model) {
         ExplorerConfig explorerConfig = mock(ExplorerConfig.class);
         ExplorerConfig.Ai ai = mock(ExplorerConfig.Ai.class);
         when(explorerConfig.ai()).thenReturn(ai);
         when(ai.provider()).thenReturn(provider);
+        when(ai.circuitOpenSeconds()).thenReturn(30);
         Config config = mock(Config.class);
         when(config.getValue(provider.modelProperty(), String.class)).thenReturn(model);
         return new AssistantService(assistant, explorerConfig, config);

@@ -1,5 +1,7 @@
 package com.alejandro.mtoexplorer.api.error;
 
+import com.alejandro.mtoexplorer.ai.AssistantBusyException;
+import com.alejandro.mtoexplorer.ai.AssistantPausedException;
 import com.alejandro.mtoexplorer.ai.AssistantUnavailableException;
 import com.alejandro.mtoexplorer.imports.excel.MasterFormatException;
 import com.alejandro.mtoexplorer.kp.InvalidKpException;
@@ -14,6 +16,7 @@ import jakarta.ws.rs.core.UriInfo;
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -66,6 +69,28 @@ public class ProblemMappers {
                 uri, null);
     }
 
+    /**
+     * Ocupado con otra pregunta (fase 7): un 503 y no un 429, porque no es que este cliente pregunte
+     * demasiado, sino que el modelo está lleno. {@code Retry-After} dice cuándo volver (RFC 9110,
+     * §10.2.3). No va al log: es lo normal cuando dos personas preguntan a la vez.
+     */
+    @ServerExceptionMapper
+    public Response assistantBusy(AssistantBusyException e, UriInfo uri) {
+        return retryAfter(problem(ProblemType.ASSISTANT_BUSY, ProblemType.ASSISTANT_BUSY.status(), e.getMessage(), uri,
+                null), e.retryAfter());
+    }
+
+    /**
+     * El circuito está abierto (fase 7): un tipo distinto de {@code assistant-unavailable} para que un
+     * cliente sepa que la pregunta ni siquiera ha llegado al modelo, y cuándo volverá a llegar.
+     */
+    @ServerExceptionMapper
+    public Response assistantPaused(AssistantPausedException e, UriInfo uri) {
+        LOG.warn(e.getMessage());
+        return retryAfter(problem(ProblemType.ASSISTANT_PAUSED, ProblemType.ASSISTANT_PAUSED.status(), e.getMessage(),
+                uri, null), e.retryAfter());
+    }
+
     /** Las de JAX-RS (ruta inexistente, método no permitido…): se respeta su código. */
     @ServerExceptionMapper
     public Response http(WebApplicationException e, UriInfo uri) {
@@ -86,6 +111,11 @@ public class ProblemMappers {
         Problem body = new Problem(type.type(), title(type, status), status, detail, "/" + uri.getPath()
                 .replaceFirst("^/", ""), Instant.now(), violations);
         return Response.status(status).type(PROBLEM_JSON).entity(body).build();
+    }
+
+    /** Añade la cabecera {@code Retry-After}, en segundos (la otra forma que admite es una fecha HTTP). */
+    private static Response retryAfter(Response response, Duration after) {
+        return Response.fromResponse(response).header("Retry-After", after.toSeconds()).build();
     }
 
     /** El de su tipo; en los de JAX-RS, la frase del código HTTP ("Not Found", "Method Not Allowed"…). */

@@ -143,6 +143,14 @@
             <artifactId>quarkus-micrometer-opentelemetry</artifactId>
         </dependency>
 
+        <!-- ===== Tolerancia a fallos (fase 7) =====
+             @Bulkhead, @Retry y @CircuitBreaker en la llamada al modelo (MasterAssistant.chat).
+             Sus métricas (ft.*) salen solas por Micrometer, como las de la fase 6. Ver docs/fase-7.md. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-smallrye-fault-tolerance</artifactId>
+        </dependency>
+
         <!-- ===== Base ===== -->
         <dependency>
             <groupId>io.quarkus</groupId>

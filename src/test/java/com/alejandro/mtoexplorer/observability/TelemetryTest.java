@@ -12,6 +12,7 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
+import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,10 +42,14 @@ class TelemetryTest {
     @Inject
     ScriptedChatModel model;
 
+    @Inject
+    CircuitBreakerMaintenance breakers;
+
     @BeforeEach
     void reset() {
         telemetry.reset();
         model.reset();
+        breakers.resetAll();
     }
 
     @Test

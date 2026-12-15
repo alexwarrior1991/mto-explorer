@@ -18,6 +18,8 @@ con Claude.
   responde 503. Los tests no necesitan ninguno.
 - Para ver trazas, métricas y logs (fase 6), nada más: en desarrollo Quarkus levanta Grafana en
   Docker (imagen `grafana/otel-lgtm`, ~2,9 GB la primera vez).
+- Para provocar fallos del modelo a mano (fase 7), Python 3: `tools/fake_ollama.py` es un Ollama
+  falso que falla o tarda cuando se le dice.
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -93,9 +95,10 @@ Por capas: cada una solo conoce la de debajo.
   jobs/           tareas programadas (@Scheduled): el vigilante de los Excel, la foto diaria de
                   calidad, y JobMonitor / JobControl para verlas y pausarlas desde /api/jobs
 
-  ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService), sus herramientas
-                  (MasterTools, @Tool sobre los servicios) y AssistantService (conversaciones y
-                  fallos de Ollama → AssistantUnavailableException). Se usa desde api/
+  ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService, con su tolerancia a
+                  fallos de la fase 7), sus herramientas (MasterTools, @Tool sobre los servicios) y
+                  AssistantService (conversaciones, y fallos → AssistantUnavailableException,
+                  AssistantBusyException o AssistantPausedException). Se usa desde api/
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -223,7 +226,8 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
 - Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice
   al usuario (`MasterAssistant.toolFailed`, `@HandleToolExecutionError`).
 - Con Ollama apagado o el modelo sin descargar: **503** `/problems/assistant-unavailable`, con el
-  `ollama pull` que falta.
+  `ollama pull` que falta. Ocupado o en pausa tras varios fallos: otros dos 503, en «Tolerancia a
+  fallos».
 - La conversación sigue con el `conversation` de la respuesta; `DELETE /api/assistant/{conversation}`
   la olvida. La memoria está en RAM: un reinicio la borra.
 - Modelo y dirección: `MTO_AI_MODEL` (por defecto `qwen3:8b`) y `OLLAMA_URL`. Tiene que ser un modelo
@@ -267,6 +271,39 @@ Prometheus, Loki y Grafana, y carga el panel **mto-explorer**
 del arranque no tenía contexto de Vert.x (`StartupImport`), y `master_load.duration_ms` no contaba la
 escritura (`MasterStore.flush`).
 
+### Tolerancia a fallos (SmallRye Fault Tolerance)
+
+La única llamada a algo que no controla la aplicación es la del asistente al modelo, y es la que
+lleva tolerancia a fallos: tres anotaciones de MicroProfile en `MasterAssistant.chat`. SmallRye las
+anida siempre igual, `Retry(CircuitBreaker(Bulkhead(chat)))`.
+
+| Qué | Anotación | Cuándo | Respuesta |
+|---|---|---|---|
+| Una pregunta a la vez | `@Bulkhead` (`mto.ai.max-concurrent`, `MTO_AI_MAX_CONCURRENT`, 1) | Llega una pregunta mientras el modelo contesta otra | **503** `/problems/assistant-busy` al momento, `Retry-After: 10` |
+| Reintentar lo pasajero | `@Retry` (2 reintentos, 1 s ± 0,5 s, 5 min como mucho) | `RetriableException` de LangChain4j: 429, 5xx, timeout del proveedor | 200 si un reintento sale bien; si no, el 503 `assistant-unavailable` de siempre |
+| Dejar de llamar a quien no contesta | `@CircuitBreaker` (3 fallos de 4; `mto.ai.circuit-open-seconds`, 30 s) | Varios fallos seguidos (Ollama apagado, saturado) | **503** `/problems/assistant-paused` al momento, sin llegar al modelo, `Retry-After: 30` |
+
+- **No se reintenta** lo que repetir no arregla (`NonRetriableException`: modelo sin descargar, clave
+  mala), ni Ollama apagado (`ProcessingException`: para eso está el circuito). LangChain4j ya repite
+  una vez dentro del modelo de Ollama, así que cada intento son hasta dos llamadas.
+- **No abren el circuito**: un `NonRetriableException` (es un error de configuración, y su 503 dice
+  qué hacer) ni un rechazo del bulkhead (estar ocupado no es estar caído).
+- **Sin `@Timeout`**: en un método síncrono interrumpe el hilo, LangChain4j lo toma por un fallo y
+  vuelve a llamar al modelo. El límite de una llamada es `quarkus.langchain4j.timeout` (3 min).
+- Las excepciones de Fault Tolerance no salen de `AssistantService`: las traduce a
+  `AssistantBusyException` y `AssistantPausedException`, y `api/error` les pone la cabecera
+  `Retry-After` (en segundos).
+- La configuración por método va en `quarkus.fault-tolerance."…MasterAssistant$$QuarkusImpl/chat"`:
+  ⚠️ con la clase que genera Quarkus, no con la interfaz, que no aplica y no avisa. Las duraciones son
+  un número y su `*-unit` (`delay: 30`, `delay-unit: seconds`).
+- Métricas `ft.*` por Micrometer, como las de la fase 6; la fila **Tolerancia a fallos** del panel
+  `mto-explorer` enseña el estado del circuito, los reintentos y los rechazos del bulkhead.
+- Redis caído no necesita nada: la caché de Quarkus recalcula sin ella.
+
+[fase-7.md](docs/fase-7.md) cuenta lo que se midió antes de escribirla y las trampas: el `@Timeout`
+que tardaba 38,6 s en lugar de 8, la clave `$$QuarkusImpl` y los rechazos del bulkhead que abrían el
+circuito.
+
 ### Dónde hay `Multi`
 
 - `GET /api/profiles/stream`: los perfiles en streaming (NDJSON). `ProfileService.stream` pide
@@ -299,6 +336,7 @@ escritura (`MasterStore.flush`).
 | Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
+| Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Asistente con Claude | `AssistantWithClaudeTest` | `@TestProfile` con `mto.ai.provider=anthropic` (es de build: reinicia Quarkus) + `ScriptedChatModel` |
 | Sampler y métricas | `ImportSamplerTest`, `ImportMetricsTest` | Unitarios: un `SdkTracerProvider` con el sampler, y un `SimpleMeterRegistry` (los medidores del puente no se pueden leer: dan `NaN`) |
 | Telemetría | `TelemetryTest` | `@QuarkusTest` + `InMemoryTelemetry`: exportadores en memoria como beans CDI (Quarkus los usa en lugar de OTLP); lee la forma de las trazas, la relación log–traza y las métricas exportadas |

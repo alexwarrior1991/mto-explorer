@@ -16,7 +16,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * El modelo de los tests, en lugar de Ollama: ningún test necesita Ollama ni un modelo descargado.
@@ -27,6 +30,9 @@ import java.util.function.Function;
  * <p>Cada test le da un guion: la respuesta a cada llamada, en orden. Una respuesta puede pedir una
  * herramienta ({@link #callTool}); entonces el asistente la ejecuta de verdad y vuelve a llamar al
  * modelo con el resultado, que es lo que se ve en {@link #requests()}.
+ *
+ * <p>Un paso también puede fallar ({@link #fail}, la tolerancia a fallos de la fase 7) o quedarse
+ * pensando hasta que el test lo suelte ({@link #answerWhenReleased}, el bulkhead).
  */
 @Alternative
 @Priority(1)
@@ -36,10 +42,17 @@ public class ScriptedChatModel implements ChatModel {
     private final Deque<Function<ChatRequest, ChatResponse>> script = new ArrayDeque<>();
     private final List<ChatRequest> requests = new ArrayList<>();
 
+    /**
+     * El paso se ejecuta fuera del {@code synchronized}: uno que se queda esperando
+     * ({@link #answerWhenReleased}) no debe bloquear a {@link #requests()} ni a otra llamada.
+     */
     @Override
-    public synchronized ChatResponse doChat(ChatRequest request) {
-        requests.add(request);
-        Function<ChatRequest, ChatResponse> next = script.poll();
+    public ChatResponse doChat(ChatRequest request) {
+        Function<ChatRequest, ChatResponse> next;
+        synchronized (this) {
+            requests.add(request);
+            next = script.poll();
+        }
         if (next == null) {
             throw new IllegalStateException("El guion no tiene más respuestas");
         }
@@ -68,6 +81,35 @@ public class ScriptedChatModel implements ChatModel {
     /** El modelo contesta con texto. */
     public ScriptedChatModel answer(Function<ChatRequest, String> text) {
         return then(request -> response(AiMessage.from(text.apply(request))));
+    }
+
+    /**
+     * El modelo falla con esta excepción: {@code RateLimitException} es un proveedor saturado,
+     * {@code ModelNotFoundException} un modelo sin descargar, {@code ProcessingException} Ollama apagado.
+     */
+    public ScriptedChatModel fail(Supplier<? extends RuntimeException> error) {
+        return then(request -> {
+            throw error.get();
+        });
+    }
+
+    /**
+     * El modelo se queda pensando: avisa en {@code started} al recibir la pregunta y no contesta
+     * {@code text} hasta que el test abra {@code release} (como mucho, 30 s).
+     */
+    public ScriptedChatModel answerWhenReleased(CountDownLatch started, CountDownLatch release, String text) {
+        return then(request -> {
+            started.countDown();
+            try {
+                if (!release.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Nadie ha soltado al modelo en 30 s");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            return response(AiMessage.from(text));
+        });
     }
 
     public synchronized List<ChatRequest> requests() {
