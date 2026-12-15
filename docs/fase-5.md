@@ -479,5 +479,5 @@ preguntas de [probar.md](probar.md)).
 - Con Ollama apagado, la respuesta es un 503 que dice qué hacer.
 - Opcional: con `MTO_AI_PROVIDER=anthropic` y una clave, contesta Claude con los mismos números.
 
-Con esto el plan está completo: REST, caché y SSE, gRPC, tareas programadas y un asistente, en local
-por defecto.
+Siguiente: [fase 6](fase-6.md), ver por dentro todo lo anterior (trazas, métricas y logs en
+Grafana).

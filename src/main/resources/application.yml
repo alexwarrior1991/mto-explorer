@@ -122,6 +122,49 @@ quarkus:
         max-tokens: 2048
         log-requests: false
         log-responses: false
+    # Trazas del asistente (fase 6): un span por pregunta, por llamada al modelo y por herramienta.
+    # Por defecto no llevan la pregunta, la respuesta ni lo que entra y sale de cada herramienta:
+    # son datos de los maestros, y una traza puede acabar en un colector que no es de esta máquina.
+    # true solo para depurar, y sabiendo adónde van.
+    tracing:
+      include-prompt: false
+      include-completion: false
+      include-tool-arguments: false
+      include-tool-result: false
+
+  # --- Observabilidad (fase 6) -----------------------------------------------------
+  # quarkus-micrometer-opentelemetry: trazas, métricas y logs salen por OTLP hacia un colector. En dev,
+  # el Dev Service de Grafana LGTM levanta uno (con Tempo, Prometheus, Loki y Grafana) y lo configura
+  # solo; la URL de Grafana sale en el log y en la Dev UI. En los tests no arranca.
+  observability:
+    lgtm:
+      # Compartido (el valor por defecto), Quarkus para el contenedor de LGTM en la primera recarga en
+      # caliente y desde ahí no llega nada a Grafana: quarkusio/quarkus#57067, sin arreglar en 3.40.
+      # Sin compartir, el contenedor dura lo que dura quarkus:dev.
+      shared: false
+  micrometer:
+    binder:
+      # La extensión puente deja apagadas las métricas automáticas de Micrometer: se encienden aquí.
+      # http.server.requests: cada petición, por ruta, método y código de respuesta.
+      http-server:
+        enabled: true
+      # Memoria, hilos, recolector de basura y clases cargadas de la JVM.
+      jvm: true
+
+  # El Scheduler no traza ni mide sus tareas si no se le pide. Con esto, cada ejecución del vigilante
+  # y de la foto de calidad es una traza (de ella cuelga la importación) y una serie de
+  # scheduled.methods, con la tarea en la etiqueta.
+  scheduler:
+    tracing:
+      enabled: true
+    metrics:
+      enabled: true
+
+  # El id de la traza en cada línea del log: con él se busca la traza en Grafana (Tempo), y la línea en
+  # Loki. Vacío si la línea no sale de una petición, una tarea o la importación.
+  log:
+    console:
+      format: "%d{HH:mm:ss,SSS} %-5p traceId=%X{traceId} [%c{3.}] (%t) %s%e%n"
 
   # --- OpenAPI -------------------------------------------------------------------
   smallrye-openapi:

@@ -14,6 +14,7 @@ ejemplo son los de los maestros actuales: si los Excel cambian, cambian ellos.
   `go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest`).
 - Los dos maestros en una carpeta: `lov-master.xlsx` y `profile-master.xlsx` (en
   `mto-configuration/data`).
+- Para la fase 6, nada más: la imagen de Grafana LGTM (~2,9 GB) se descarga sola la primera vez.
 - Para la fase 5, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
   qwen3:8b`), o una clave de API de Anthropic para usar Claude (5.7). Los tests no necesitan ninguno.
 
@@ -57,8 +58,9 @@ docker exec -it <contenedor-redis> redis-cli --scan --pattern 'mto-explorer:*'
 Interfaces web:
 - Swagger UI: <http://localhost:8090/q/swagger-ui>: todos los endpoints REST, con un botón para
   probarlos.
-- Dev UI: <http://localhost:8090/q/dev-ui>: configuración, Flyway, cachés, gRPC, Scheduler y
-  LangChain4j.
+- Dev UI: <http://localhost:8090/q/dev-ui>: configuración, Flyway, cachés, gRPC, Scheduler,
+  LangChain4j y Grafana.
+- Grafana (fase 6): el puerto cambia en cada arranque; ver 6.1.
 
 ---
 
@@ -439,3 +441,99 @@ Anthropic. Antes, comprueba que puedes mandar esos datos fuera ([fase-5.md](fase
 **Tests de la fase:** `MasterToolsTest`, `AssistantApiTest`, `MasterAssistantTest`,
 `AssistantServiceTest`, `AssistantWithClaudeTest`. Ninguno necesita Ollama ni una clave de Anthropic:
 `ScriptedChatModel` hace de modelo.
+
+---
+
+## Fase 6. Observabilidad (OpenTelemetry y Grafana)
+
+La guía, con el porqué de cada pieza: [fase-6.md](fase-6.md). Todo esto es en Dev Mode: el contenedor
+de Grafana solo existe en `quarkus:dev`.
+
+### 6.1 Grafana
+Al arrancar, Quarkus levanta un contenedor más, `grafana/otel-lgtm`. La URL:
+```bash
+grep -o 'http://localhost:[0-9]*/ (where port [0-9]* maps to container port 3000)' <log>  # o la Dev UI
+docker ps --format '{{.Names}}  {{.Image}}  {{.Ports}}' | grep lgtm                      # el puerto que va al 3000
+```
+Entra con `admin` / `admin`. Guárdala para lo que sigue: `G=http://localhost:<puerto>`.
+
+### 6.2 El traceId en el log
+Las líneas de la importación del arranque llevan el id de su traza, y las dos el mismo:
+```
+… INFO  traceId=df03…092e4c [com.ale.mto.imp.MasterImportService] (vert.x-worker-thread-1) Importado lov-master.xlsx: 765 filas en … ms
+… INFO  traceId=df03…092e4c [com.ale.mto.imp.MasterImportService] (vert.x-worker-thread-1) Importado profile-master.xlsx: 30215 filas en … ms
+```
+Las que no salen de una petición, una tarea o la importación van con `traceId=` vacío.
+
+### 6.3 La traza de una importación
+1. Grafana → *Explore* → origen **Tempo** → *TraceQL*. Pega el `traceId` de 6.2 y ejecuta.
+2. Tiene que salir:
+   ```
+   MasterImportService.importIfChanged
+   ├─ import LOV       (mto.file, mto.import.status=LOADED, mto.import.rows=765)
+   ├─ import PROFILE   (… mto.import.rows=30215, con el evento «Excel leído»)
+   └─ unas pocas llamadas a Redis (vaciar la caché)
+   ```
+   Sin ningún `INSERT` debajo de los `import …`: los descarta `ImportSampler`.
+3. Fuerza otra y compara la duración del span con la de la tabla:
+   ```bash
+   curl -s -X POST $B/api/loads | jq '.[] | {master, durationMs}'
+   ```
+   Busca `{ name = "import PROFILE" }` en Tempo: la duración del span y `durationMs` tienen que ser
+   casi iguales (se diferencian en el registro de la carga, unos ms). La de esta traza cuelga de
+   `POST /api/loads`.
+
+Más búsquedas (TraceQL):
+```
+{ span.mto.master = "PROFILE" }                     # todas las importaciones de perfiles
+{ kind = server && duration > 1s }                  # peticiones lentas
+{ resource.service.name = "mto-explorer" && status = error }
+```
+
+### 6.4 La caché, vista en una traza
+```bash
+curl -s $B/api/quality/EP11A > /dev/null; curl -s $B/api/quality/EP11A > /dev/null
+```
+En Tempo, `{ name = "GET /api/quality/{ep}" }`. La primera tiene un `get` de Redis, varios `SELECT` y
+un `set`. La segunda, solo el `get`.
+
+### 6.5 El panel
+Grafana → *Dashboards* → **mto-explorer**. Para que tenga algo que enseñar:
+```bash
+for i in $(seq 1 30); do curl -s "$B/api/profiles?ep=EP11A&size=5" > /dev/null; curl -s $B/api/eps > /dev/null; done
+curl -s "$B/api/profiles/EP11A/TRACK%201/9999" > /dev/null   # un 404, para «Respuestas de error»
+curl -s -X POST $B/api/loads > /dev/null              # una carga más
+```
+Espera unos 20 s (las métricas salen cada 10 s) y pon el rango en *Last 15 minutes*:
+- *Peticiones*: las rutas con su plantilla (`/api/profiles`, `/api/eps`), no cada URL.
+- *Importación*: filas (765 y 30215), cargas y duración media por maestro.
+- *Asistente*: vacío hasta que preguntes algo (6.6).
+
+### 6.6 La traza de una pregunta
+Con Ollama (o Claude) funcionando, pregunta algo que use una herramienta (5.2):
+```bash
+ask '{"question":"¿Qué queda por revisar en EP11A?"}'
+```
+En Tempo, `{ span.gen_ai.tool.name = "quality" }`:
+```
+POST /api/assistant
+└─ langchain4j.aiservices.MasterAssistant.chat
+   ├─ completion qwen3:8b        (gen_ai.usage.input_tokens, …; termina en TOOL_EXECUTION)
+   ├─ langchain4j.tools.quality  (Redis y SELECT debajo)
+   └─ completion qwen3:8b        (termina en STOP)
+```
+Ningún span lleva la pregunta, la respuesta ni lo que devuelve la herramienta
+(`quarkus.langchain4j.tracing.*`). En el panel, la fila *Asistente* ya tiene preguntas, tokens y la
+herramienta `quality`.
+
+### 6.7 Del log a la traza (Loki)
+*Explore* → origen **Loki** → `{service_name="mto-explorer"} |= "Importado"`. Despliega una línea: tiene
+`trace_id`, y un botón que abre esa traza en Tempo.
+
+### 6.8 Recargas en caliente
+Cambia cualquier clase (un texto de log) y haz una petición: la aplicación se recarga. Repite dos
+veces más. Tienen que seguir llegando trazas a Grafana (por `shared: false`) y la aplicación no debe
+fallar con `ReactiveConnectionPool` (por Quarkus 3.40.2).
+
+**Tests de la fase:** `ImportSamplerTest`, `ImportMetricsTest`, `TelemetryTest`. Ninguno necesita
+Grafana: `InMemoryTelemetry` guarda en memoria lo que en dev va al colector.

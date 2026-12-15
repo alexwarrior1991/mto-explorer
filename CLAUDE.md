@@ -50,9 +50,24 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
   proveedor es `mto.ai.provider` (de él sale `quarkus.langchain4j.chat-model.provider`, que es de
   build); uno nuevo es un valor más de `AiProvider`, con su propiedad de modelo y su consejo. Los tests
   no llaman a ningún modelo: `ScriptedChatModel`.
+- **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
+  Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
+  `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la
+  llama, y el importador o las herramientas no miden nada. Las métricas propias se llaman `mto.*` y
+  solo llevan etiquetas de pocos valores (`master`, `tool`); lo que tiene muchos valores va en un
+  atributo de span. Los atributos propios son las `AttributeKey` de `ImportTelemetry`. Un span hecho a
+  mano se cierra en un `finally`. `ImportSampler` no guarda los spans de cliente (SQL, Redis) hijos
+  directos de un maestro; quitar `vertx-sql-client` los quitaría todos. Lo bloqueante que entra en
+  código reactivo desde `main` (un `@Observes StartupEvent`) va en `VertxContextSupport.executeBlocking`:
+  sin contexto de Vert.x, la traza se rompe. Las `quarkus.langchain4j.tracing.include-*` siguen en
+  `false` (los datos de los maestros no van en las trazas). `observability.lgtm.shared: false` hasta que
+  se arregle quarkusio/quarkus#57067. Los tests leen lo exportado de `InMemoryTelemetry`, nunca de
+  Grafana; los medidores del puente no se pueden leer (`NaN`), así que la lógica de una métrica se
+  prueba con `SimpleMeterRegistry`.
 
 ## Comandos
 - `MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev`
 - `./mvnw verify` (necesita Docker: Dev Services levanta PostgreSQL y Redis)
+- Grafana (fase 6): en `quarkus:dev`, enlace en la Dev UI (`admin`/`admin`)
 - Para el asistente: `ollama pull qwen3:8b` (o `MTO_AI_MODEL=<otro>`); Ollama en `localhost:11434`.
   Con Claude: `MTO_AI_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./mvnw quarkus:dev`

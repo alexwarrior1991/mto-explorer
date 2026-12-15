@@ -21,6 +21,7 @@ import io.quarkus.hibernate.reactive.panache.common.WithSession;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.hibernate.reactive.mutiny.Mutiny;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -69,8 +70,8 @@ public class MasterStore {
     }
 
     /**
-     * Sustituye el maestro de LOVs. {@code load} se pide al final, ya escritos los datos, para que
-     * su duración cuente también la escritura.
+     * Sustituye el maestro de LOVs. {@code load} se pide al final, ya escritos los datos
+     * ({@link #flush()}), para que su duración cuente también la escritura.
      */
     @WithTransaction
     public Uni<MasterLoad> replace(LovMaster master, Supplier<MasterLoad> load) {
@@ -78,6 +79,7 @@ public class MasterStore {
                 .chain(() -> unrecognized.deleteByMaster(LovMasterReader.MASTER))
                 .chain(() -> persistAll(master.lovs()))
                 .chain(() -> persistAll(master.unrecognized()))
+                .chain(MasterStore::flush)
                 .chain(() -> loads.persist(load.get()));
     }
 
@@ -102,7 +104,18 @@ public class MasterStore {
                 .chain(() -> persistAll(master.sectionInsulators()))
                 .chain(() -> persistAll(master.switches()))
                 .chain(() -> persistAll(master.unrecognized()))
+                .chain(MasterStore::flush)
                 .chain(() -> loads.persist(load.get()));
+    }
+
+    /**
+     * Manda ya a la base de datos lo pendiente. {@code persist} no escribe: deja las entidades en la
+     * sesión, y Hibernate lanza los {@code INSERT} al hacer flush, que si no se pide es al confirmar la
+     * transacción. Sin esto, {@code load.get()} medía la duración antes de escribir nada: el span de la
+     * importación (fase 6) decía 12,5 s para el maestro de perfiles y {@code master_load}, 5,3.
+     */
+    private static Uni<Void> flush() {
+        return Panache.getSession().chain(Mutiny.Session::flush);
     }
 
     /**
