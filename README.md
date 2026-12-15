@@ -16,6 +16,8 @@ con Claude.
   `ollama pull qwen3:8b`. O, en su lugar, una clave de API de Anthropic para usar Claude
   (`MTO_AI_PROVIDER=anthropic`). Sin ninguno la aplicación arranca igual y `POST /api/assistant`
   responde 503. Los tests no necesitan ninguno.
+- Para ver trazas, métricas y logs (fase 6), nada más: en desarrollo Quarkus levanta Grafana en
+  Docker (imagen `grafana/otel-lgtm`, ~2,9 GB la primera vez).
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -27,6 +29,7 @@ MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev
 - Dev UI: <http://localhost:8090/q/dev-ui> (también para llamar al servicio gRPC)
 - Swagger UI: <http://localhost:8090/q/swagger-ui>
 - Salud: <http://localhost:8090/q/health>
+- Grafana (trazas, métricas y logs): el enlace está en la Dev UI; usuario `admin` / `admin`
 
 Tests: `./mvnw verify`.
 
@@ -50,6 +53,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 3 | Servicio gRPC (unario, streaming y bidireccional) y cliente | `.proto`, `@GrpcService`, stubs Mutiny, `Status`, interceptores, `@GrpcClient`, `grpcurl` | [fase-3.md](docs/fase-3.md) |
 | 4 | Recargar cuando cambia un Excel; foto diaria de calidad; ver y pausar las tareas | `@Scheduled` (`every`, `cron`, `"off"`), `concurrentExecution`, `skipExecutionIf`, el bean `Scheduler`, sus eventos CDI | [fase-4.md](docs/fase-4.md) |
 | 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, memoria de conversación, `@HandleToolExecutionError`, Ollama en local, un `ChatModel` falso para los tests | [fase-5.md](docs/fase-5.md) |
+| 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
 
 ## Estructura
 
@@ -91,6 +95,10 @@ Por capas: cada una solo conoce la de debajo.
   ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService), sus herramientas
                   (MasterTools, @Tool sobre los servicios) y AssistantService (conversaciones y
                   fallos de Ollama → AssistantUnavailableException). Se usa desde api/
+
+  observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
+                  ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
+                  ImportTelemetry (los nombres de los atributos de los spans)
 
   config/  configuración tipada (mto.*)      kp/    puntos kilométricos
 ```
@@ -224,6 +232,39 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   lo avisa al arrancar. El proveedor es una propiedad de build: se cambia reiniciando.
   [fase-5.md](docs/fase-5.md), paso 8.
 
+### Observabilidad (OpenTelemetry + Grafana)
+
+La aplicación exporta **trazas, métricas y logs** por OTLP con un solo SDK de OpenTelemetry
+(`quarkus-micrometer-opentelemetry`; las métricas se escriben con la API de Micrometer). En
+`quarkus:dev` el Dev Service de **Grafana LGTM** levanta un contenedor con el colector, Tempo,
+Prometheus, Loki y Grafana, y carga el panel **mto-explorer**
+(`src/main/resources/META-INF/grafana/`). En los tests no arranca.
+
+- **Lo automático**: un span por petición HTTP, sentencia SQL, operación de Redis, ejecución de tarea
+  programada, pregunta al asistente, llamada al modelo (con los tokens) y herramienta. Métricas de
+  HTTP por ruta, de la JVM, de las tareas y de LangChain4j.
+- **Lo propio**:
+  - La importación es un span (`@WithSpan`), con uno hijo por maestro (`import LOV`,
+    `import PROFILE`), creado con el `Tracer`.
+  - Cada hijo lleva atributos `mto.*` y el evento «Excel leído», que separa leer de escribir.
+  - Métricas `mto.import.loads|duration|rows` por maestro, y `mto.assistant.tool.calls` por
+    herramienta.
+- **`ImportSampler`** no guarda las sentencias SQL de la importación de un maestro: con el maestro real
+  eran ~31.000 spans en una traza. El resto se guarda.
+- **Los logs** llevan `traceId=` en la consola y van a Loki con su traza: de una línea se salta a su
+  traza en Tempo.
+- **Privacidad**: las trazas del asistente no llevan la pregunta, la respuesta ni lo que entra y sale
+  de las herramientas (`quarkus.langchain4j.tracing.include-*: false`).
+- Fuera de desarrollo: `QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT` apunta a un colector, o
+  `QUARKUS_OTEL_SDK_DISABLED=true` lo apaga.
+- `quarkus.observability.lgtm.shared: false` esquiva
+  [quarkusio/quarkus#57067](https://github.com/quarkusio/quarkus/issues/57067): con el contenedor
+  compartido, la primera recarga en caliente lo para.
+
+[fase-6.md](docs/fase-6.md) cuenta también lo que las trazas descubrieron al montarlas: la importación
+del arranque no tenía contexto de Vert.x (`StartupImport`), y `master_load.duration_ms` no contaba la
+escritura (`MasterStore.flush`).
+
 ### Dónde hay `Multi`
 
 - `GET /api/profiles/stream`: los perfiles en streaming (NDJSON). `ProfileService.stream` pide
@@ -257,6 +298,8 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
 | Asistente con Claude | `AssistantWithClaudeTest` | `@TestProfile` con `mto.ai.provider=anthropic` (es de build: reinicia Quarkus) + `ScriptedChatModel` |
+| Sampler y métricas | `ImportSamplerTest`, `ImportMetricsTest` | Unitarios: un `SdkTracerProvider` con el sampler, y un `SimpleMeterRegistry` (los medidores del puente no se pueden leer: dan `NaN`) |
+| Telemetría | `TelemetryTest` | `@QuarkusTest` + `InMemoryTelemetry`: exportadores en memoria como beans CDI (Quarkus los usa en lugar de OTLP); lee la forma de las trazas, la relación log–traza y las métricas exportadas |
 
 ## Imagen nativa
 

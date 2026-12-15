@@ -14,7 +14,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
-        <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
+        <quarkus.platform.version>3.40.2</quarkus.platform.version>
         <skipITs>true</skipITs>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
         <excel-streaming-reader.version>5.3.2</excel-streaming-reader.version>
@@ -132,6 +132,17 @@
             <artifactId>quarkus-langchain4j-anthropic</artifactId>
         </dependency>
 
+        <!-- ===== Observabilidad (fase 6) =====
+             Trazas, métricas y logs con un solo SDK de OpenTelemetry, que los empuja por OTLP. Las
+             métricas se escriben con la API de Micrometer (MeterRegistry) y este puente las pasa
+             a OpenTelemetry: no hay /q/metrics que rascar. En dev trae sin pedirlo el Dev Service
+             de Grafana LGTM (un contenedor con el colector, Tempo, Loki, Prometheus y Grafana).
+             Ver docs/fase-6.md. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-micrometer-opentelemetry</artifactId>
+        </dependency>
+
         <!-- ===== Base ===== -->
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -168,6 +179,12 @@
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit-mockito</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- InMemorySpanExporter: los tests leen las trazas sin colector -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-testing</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -11,6 +11,13 @@ import com.alejandro.mtoexplorer.imports.reader.ProfileMaster;
 import com.alejandro.mtoexplorer.imports.reader.ProfileMasterReader;
 import com.alejandro.mtoexplorer.imports.reader.ReadMaster;
 import com.alejandro.mtoexplorer.imports.store.MasterStore;
+import com.alejandro.mtoexplorer.observability.ImportTelemetry;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Scope;
+import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -35,6 +42,11 @@ import java.util.function.Supplier;
  * <p>Es BLOQUEANTE a propósito: leer un Excel es E/S bloqueante. Se llama desde hilos que pueden
  * bloquearse (el de arranque, un endpoint {@code @Blocking}, el Scheduler de la fase 4), y entra en
  * Hibernate Reactive con {@link VertxContextSupport#subscribeAndAwait}. Nunca desde el event loop.
+ *
+ * <p>Trazas (fase 6): cada importación es un span ({@code @WithSpan}) con uno hijo por maestro
+ * ({@code import LOV}, {@code import PROFILE}) que se crea a mano con el {@link Tracer}, porque sus
+ * atributos (el fichero, cómo acabó, las filas) solo se saben dentro. Las sentencias SQL de un maestro
+ * no se guardan: ver {@code ImportSampler}.
  */
 @ApplicationScoped
 public class MasterImportService {
@@ -45,24 +57,35 @@ public class MasterImportService {
     private final LovMasterReader lovReader;
     private final ProfileMasterReader profileReader;
     private final MasterStore store;
+    private final Tracer tracer;
 
     private final Event<MastersImported> imported;
 
     MasterImportService(ExplorerConfig config, LovMasterReader lovReader, ProfileMasterReader profileReader,
-                        MasterStore store, Event<MastersImported> imported) {
+                        MasterStore store, Tracer tracer, Event<MastersImported> imported) {
         this.config = config;
         this.lovReader = lovReader;
         this.profileReader = profileReader;
         this.store = store;
+        this.tracer = tracer;
         this.imported = imported;
     }
 
-    /** Importa los ficheros que han cambiado desde su última carga (o que no se han cargado nunca). */
+    /**
+     * Importa los ficheros que han cambiado desde su última carga (o que no se han cargado nunca).
+     *
+     * <p>{@code @WithSpan}: un span con el nombre de la clase y del método. Si ya hay uno abierto (la
+     * petición HTTP, la tarea del Scheduler) cuelga de él; si no (el arranque), empieza una traza.
+     * Como todo interceptor de CDI, solo funciona en un método que se llama desde otro bean: en
+     * {@link #importMasters}, privado y llamado desde aquí, no haría nada.
+     */
+    @WithSpan
     public List<FileImportResult> importIfChanged() {
         return importMasters(false);
     }
 
     /** Importa los dos ficheros aunque no hayan cambiado. */
+    @WithSpan
     public List<FileImportResult> importAll() {
         return importMasters(true);
     }
@@ -102,7 +125,35 @@ public class MasterImportService {
                         (ProfileMaster master, Supplier<MasterLoad> load) -> store.replace(master, load)));
     }
 
+    /**
+     * Un span por maestro, a mano: {@code makeCurrent()} lo hace el padre de lo que pase dentro (las
+     * consultas a la base de datos, que el sampler descarta), y {@code end()} va en el {@code finally}
+     * para que se cierre también si la importación falla. Un span sin cerrar no se exporta nunca.
+     */
     private <M extends ReadMaster> FileImportResult importMaster(
+            String masterName, Path path, boolean force, MasterReader<M> reader,
+            BiFunction<M, Supplier<MasterLoad>, Uni<MasterLoad>> save) {
+
+        Span span = tracer.spanBuilder("import " + masterName)
+                .setAttribute(ImportTelemetry.MASTER, masterName)
+                .setAttribute(ImportTelemetry.FILE, path.getFileName().toString())
+                .startSpan();
+        try (Scope ignored = span.makeCurrent()) {
+            FileImportResult result = doImport(masterName, path, force, reader, save);
+            span.setAttribute(ImportTelemetry.STATUS, result.status().name());
+            span.setAttribute(ImportTelemetry.ROWS, (long) result.rows());
+            return result;
+        } catch (RuntimeException e) {
+            // La excepción queda en el span (con su traza de pila) y la traza sale en rojo en Grafana.
+            span.recordException(e);
+            span.setStatus(StatusCode.ERROR, e.getMessage());
+            throw e;
+        } finally {
+            span.end();
+        }
+    }
+
+    private <M extends ReadMaster> FileImportResult doImport(
             String masterName, Path path, boolean force, MasterReader<M> reader,
             BiFunction<M, Supplier<MasterLoad>, Uni<MasterLoad>> save) {
 
@@ -119,6 +170,9 @@ public class MasterImportService {
 
         long start = System.nanoTime();
         M master = reader.read(new MasterWorkbook(path));
+        // Un evento es un instante dentro del span: en Grafana separa lo que tardó leer el Excel de lo
+        // que tardó escribirlo.
+        Span.current().addEvent("Excel leído", Attributes.of(ImportTelemetry.ROWS, (long) master.rows()));
         MasterLoad saved = await(() -> save.apply(master, () -> loadRecord(file, master.rows(), start)));
         LOG.infof("Importado %s: %d filas en %d ms", name, saved.rowCount, saved.durationMs);
         return FileImportResult.loaded(masterName, name, saved.rowCount, saved.durationMs);
