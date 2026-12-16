@@ -20,6 +20,8 @@ con Claude.
   Docker (imagen `grafana/otel-lgtm`, ~2,9 GB la primera vez).
 - Para provocar fallos del modelo a mano (fase 7), Python 3: `tools/fake_ollama.py` es un Ollama
   falso que falla o tarda cuando se le dice.
+- Para la seguridad (fase 8), nada más: en desarrollo Quarkus levanta Keycloak en Docker (imagen
+  `quay.io/keycloak/keycloak`, ~750 MB la primera vez). `tools/token.sh` le pide un token (`jq`).
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -57,6 +59,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, memoria de conversación, `@HandleToolExecutionError`, Ollama en local, un `ChatModel` falso para los tests | [fase-5.md](docs/fase-5.md) |
 | 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
 | 7 | Que el asistente aguante a un modelo que falla: una pregunta a la vez, reintentar lo pasajero, dejar de llamar a quien no contesta | SmallRye Fault Tolerance (`@Bulkhead`, `@Retry`, `@CircuitBreaker`; por qué no `@Timeout`), excepciones reintentables de LangChain4j, configuración por método, métricas `ft.*`, `CircuitBreakerMaintenance` en los tests | [fase-7.md](docs/fase-7.md) |
+| 8 | Que no cualquiera pueda hacer cualquier cosa: leer con sesión, recargar y pausar solo los administradores, cada conversación del asistente de quien la empieza | OIDC con `quarkus-oidc` (*bearer token*), Dev Services de Keycloak, `@Authenticated` y `@RolesAllowed`, `deny-unannotated-endpoints`, `SecurityIdentity`, 401/403 en problem+json y en gRPC, `@TestSecurity` y `OidcWiremockTestResource` | [fase-8.md](docs/fase-8.md) |
 
 ## Estructura
 
@@ -109,7 +112,7 @@ Por capas: cada una solo conoce la de debajo.
 
 `src/main/resources/db/migration/` tiene las migraciones Flyway, y `docs/maestros.md` las hojas y
 columnas de los maestros. `tools/fake_ollama.py` es un Ollama falso para provocar fallos a mano
-(fase 7).
+(fase 7), y `tools/token.sh` pide un token al Keycloak de desarrollo (fase 8).
 
 ### Relaciones
 

@@ -576,3 +576,5 @@ En Grafana (paso 7), el panel del circuito se pone en rojo y vuelve a verde. En 
 - El panel de Grafana enseña el estado del circuito.
 - README («Plan», una sección «Tolerancia a fallos», la tabla de tests), CLAUDE.md (una regla) y
   `docs/probar.md` (una sección «Fase 7») al día, como en las fases anteriores.
+
+Siguiente: [fase 8](fase-8.md), que no cualquiera pueda hacer cualquier cosa.
