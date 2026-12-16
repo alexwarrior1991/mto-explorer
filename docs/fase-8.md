@@ -242,7 +242,8 @@ Con un `@ServerExceptionMapper` para cada una en `ProblemMappers`, se comprobó 
 - las tres pasan por su mapper y salen como `application/problem+json`;
 - la de `AuthenticationFailedException` también, aunque la autenticación ocurre antes de llegar a
   JAX-RS (con la autenticación *proactiva*, que es la de por defecto);
-- el 401 conserva la cabecera `WWW-Authenticate: Bearer`, que dice al cliente qué esquema espera.
+- el 401 de un token que no vale conserva la cabecera `WWW-Authenticate: Bearer`, que dice al cliente
+  qué esquema espera. El 401 sin token no la lleva, ni antes ni después del mapper.
 
 **Tu tarea**
 1. Los tres mappers. ¿Tipos nuevos en `ProblemType` (`unauthenticated`, `forbidden`) o el `http`
