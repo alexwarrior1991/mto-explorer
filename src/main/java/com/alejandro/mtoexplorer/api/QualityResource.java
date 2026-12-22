@@ -6,7 +6,9 @@ import com.alejandro.mtoexplorer.api.dto.UnrecognizedDto;
 import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.service.QualityHistoryService;
 import com.alejandro.mtoexplorer.service.QualityService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Uni;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.ws.rs.DefaultValue;
@@ -24,6 +26,7 @@ import static com.alejandro.mtoexplorer.api.QueryParams.blankToNull;
 
 @Path("/api/quality")
 @Tag(name = "Calidad", description = "Lo que queda por revisar o por mapear")
+@Authenticated
 public class QualityResource {
 
     private final QualityService service;
@@ -60,6 +63,7 @@ public class QualityResource {
      */
     @POST
     @Path("/snapshots")
+    @RolesAllowed(Roles.ADMIN)
     @Operation(summary = "Saca ahora la foto de calidad de hoy (sustituye la de hoy si ya la había)")
     public Uni<List<QualitySnapshotDto>> takeSnapshot() {
         return history.takeSnapshot().map(list -> DtoMapper.toDtos(list, DtoMapper::toDto));

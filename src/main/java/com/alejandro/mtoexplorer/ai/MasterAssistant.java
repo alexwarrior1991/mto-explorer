@@ -79,7 +79,8 @@ public interface MasterAssistant {
      * (la de LangChain4j y su reintento): unos 11 min. Ver docs/fase-7.md, paso 5.
      *
      * @param conversation identifica la conversación: los mensajes anteriores con el mismo id van al
-     *                     modelo con la pregunta (ventana de quarkus.langchain4j.chat-memory)
+     *                     modelo con la pregunta (ventana de quarkus.langchain4j.chat-memory). No es
+     *                     el id que ve el cliente, sino usuario e id: {@link AssistantService#memoryId}
      */
     @SystemMessage("""
             Eres el asistente de mto-explorer, un explorador de los maestros de infraestructura

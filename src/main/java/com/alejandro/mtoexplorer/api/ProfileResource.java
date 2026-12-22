@@ -7,6 +7,7 @@ import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.kp.Kp;
 import com.alejandro.mtoexplorer.repository.criteria.ProfileSearch;
 import com.alejandro.mtoexplorer.service.ProfileService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.validation.constraints.Max;
@@ -29,6 +30,7 @@ import static com.alejandro.mtoexplorer.api.QueryParams.blankToNull;
 
 @Path("/api/profiles")
 @Tag(name = "Perfiles", description = "Postes y pórticos, con sus ménsulas")
+@Authenticated
 public class ProfileResource {
 
     private final ProfileService service;

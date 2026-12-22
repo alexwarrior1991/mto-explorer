@@ -6,6 +6,7 @@ import com.alejandro.mtoexplorer.api.dto.PageDto;
 import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.repository.criteria.LovSearch;
 import com.alejandro.mtoexplorer.service.LovService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Uni;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -22,6 +23,7 @@ import static com.alejandro.mtoexplorer.api.QueryParams.blankToNull;
 
 @Path("/api/lovs")
 @Tag(name = "LOVs", description = "El catálogo de códigos")
+@Authenticated
 public class LovResource {
 
     private final LovService service;

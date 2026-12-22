@@ -6,10 +6,14 @@ import com.alejandro.mtoexplorer.ai.AssistantUnavailableException;
 import com.alejandro.mtoexplorer.imports.excel.MasterFormatException;
 import com.alejandro.mtoexplorer.kp.InvalidKpException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
+import io.quarkus.security.AuthenticationFailedException;
+import io.quarkus.security.ForbiddenException;
+import io.quarkus.security.UnauthorizedException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
@@ -89,6 +93,42 @@ public class ProblemMappers {
         LOG.warn(e.getMessage());
         return retryAfter(problem(ProblemType.ASSISTANT_PAUSED, ProblemType.ASSISTANT_PAUSED.status(), e.getMessage(),
                 uri, null), e.retryAfter());
+    }
+
+    /**
+     * Sin token, en un endpoint que lo pide (fase 8). Sustituye al mapper de Quarkus, que responde un
+     * 401 sin cuerpo pero con {@code WWW-Authenticate}: un 401 tiene que decir qué esquema espera
+     * (RFC 9110, §15.5.2), así que aquí hay que volver a ponerla. No va al log: es lo normal en quien
+     * todavía no ha pedido token.
+     */
+    @ServerExceptionMapper
+    public Response unauthenticated(UnauthorizedException e, UriInfo uri) {
+        return Response.fromResponse(problem(ProblemType.UNAUTHENTICATED, ProblemType.UNAUTHENTICATED.status(),
+                "Hace falta un token: Authorization: Bearer <token>", uri, null))
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build();
+    }
+
+    /**
+     * Un token que no vale: firma mala, caducado, de otro emisor (fase 8). El {@code detail} no dice
+     * cuál de ellos, que a quien prueba tokens le diría qué cambiar; el motivo va al log, en DEBUG
+     * porque un token caducado es lo normal.
+     *
+     * <p>Quarkus comprueba el token antes de mirar la ruta (autenticación proactiva), así que uno malo
+     * es un 401 en cualquiera, también en las abiertas ({@code /q/health}). Aquí
+     * {@code WWW-Authenticate} ya viene puesta.
+     */
+    @ServerExceptionMapper
+    public Response authenticationFailed(AuthenticationFailedException e, UriInfo uri) {
+        LOG.debugf("Token rechazado en %s: %s", uri.getPath(), e.getMessage());
+        return problem(ProblemType.UNAUTHENTICATED, ProblemType.UNAUTHENTICATED.status(),
+                "El token no es válido o ha caducado", uri, null);
+    }
+
+    /** Con token, pero sin el rol que pide el endpoint (fase 8). */
+    @ServerExceptionMapper
+    public Response forbidden(ForbiddenException e, UriInfo uri) {
+        return problem(ProblemType.FORBIDDEN, ProblemType.FORBIDDEN.status(),
+                "Tu usuario no tiene permiso para esta operación", uri, null);
     }
 
     /** Las de JAX-RS (ruta inexistente, método no permitido…): se respeta su código. */

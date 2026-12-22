@@ -151,6 +151,15 @@
             <artifactId>quarkus-smallrye-fault-tolerance</artifactId>
         </dependency>
 
+        <!-- ===== Seguridad (fase 8) =====
+             OIDC en modo bearer token: la aplicación no tiene login, valida el token que le llega.
+             En quarkus:dev, Dev Services levanta Keycloak; en los tests no (ver %test en
+             application.yml). Ver docs/fase-8.md. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-oidc</artifactId>
+        </dependency>
+
         <!-- ===== Base ===== -->
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -193,6 +202,18 @@
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-sdk-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- @TestSecurity: la identidad de una petición sin token ni Keycloak (fase 8). -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-test-security</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Un servidor OIDC falso (WireMock) que firma tokens de verdad, para probar su validación. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-test-oidc-server</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

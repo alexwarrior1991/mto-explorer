@@ -9,6 +9,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
 import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link #reset()} cierra el circuito para que un test no herede los fallos del anterior.
  */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @WithTestResource(MasterFixturesResource.class)
 class AssistantFaultToleranceTest {
 

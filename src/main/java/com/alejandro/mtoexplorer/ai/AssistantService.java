@@ -12,8 +12,11 @@ import org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException;
 import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException;
 import org.jboss.logging.Logger;
 
+import java.net.URLEncoder;
 import java.time.Duration;
 import java.util.UUID;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * Lo que hay alrededor de {@link MasterAssistant}: abrir una conversación si no viene ninguna,
@@ -21,6 +24,12 @@ import java.util.UUID;
  * negocio: {@link AssistantUnavailableException}, {@link AssistantBusyException} y
  * {@link AssistantPausedException}. Las de Fault Tolerance no salen de aquí: {@code api/} no sabe que
  * existen.
+ *
+ * <p>Cada conversación es de un usuario (fase 8). El cliente ve un id; la memoria se guarda con
+ * {@link #memoryId usuario e id}, así que otro usuario con el mismo id empieza una conversación nueva y
+ * vacía: ni la lee, ni la borra, ni sabe que existe. El usuario llega como parámetro y no de
+ * {@code SecurityIdentity}: así el servicio no depende de cómo se autentica la petición, y un test
+ * puede preguntar como dos usuarios.
  *
  * <p>Es bloqueante, como el asistente: se llama desde un worker, nunca desde el event loop.
  */
@@ -63,15 +72,16 @@ public class AssistantService {
     }
 
     /**
+     * @param user         quien pregunta; la conversación es suya
      * @param conversation null o vacío para empezar una conversación nueva
      * @throws AssistantUnavailableException si el modelo no contesta (tras los reintentos)
      * @throws AssistantBusyException         si el modelo ya está contestando todas las que puede
      * @throws AssistantPausedException       si el modelo ha fallado varias veces seguidas
      */
-    public Answer ask(String conversation, String question) {
+    public Answer ask(String user, String conversation, String question) {
         String id = conversation == null || conversation.isBlank() ? UUID.randomUUID().toString() : conversation;
         try {
-            return new Answer(id, assistant.chat(id, question));
+            return new Answer(id, assistant.chat(memoryId(user, id), question));
         } catch (BulkheadException e) {
             throw new AssistantBusyException(BUSY_RETRY_AFTER, e);
         } catch (CircuitBreakerOpenException e) {
@@ -84,8 +94,23 @@ public class AssistantService {
         }
     }
 
-    /** Borra la memoria de una conversación. Si no existe, no hace nada. */
-    public void forget(String conversation) {
-        ChatMemoryRemover.remove(assistant, conversation);
+    /** Borra la memoria de una conversación de ese usuario. Si no existe, no hace nada. */
+    public void forget(String user, String conversation) {
+        ChatMemoryRemover.remove(assistant, memoryId(user, conversation));
+    }
+
+    /**
+     * La clave de la memoria: {@code usuario/conversación}. El usuario va codificado como en una URL
+     * ({@code /} pasa a {@code %2F}), así que la primera {@code /} siempre separa los dos: el usuario
+     * {@code a/b} con la conversación {@code c} y el usuario {@code a} con la {@code b/c} no comparten
+     * memoria.
+     *
+     * @throws IllegalArgumentException si no hay usuario: una conversación sin dueño sería de todos
+     */
+    static String memoryId(String user, String conversation) {
+        if (user == null || user.isBlank()) {
+            throw new IllegalArgumentException("Una conversación necesita un usuario");
+        }
+        return URLEncoder.encode(user, UTF_8) + "/" + conversation;
     }
 }

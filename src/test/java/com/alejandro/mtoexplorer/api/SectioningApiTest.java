@@ -3,6 +3,7 @@ package com.alejandro.mtoexplorer.api;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
@@ -14,6 +15,7 @@ import static org.hamcrest.Matchers.nullValue;
 
 /** El seccionamiento de los maestros de prueba de MasterFixtures. */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @WithTestResource(MasterFixturesResource.class)
 class SectioningApiTest {
 

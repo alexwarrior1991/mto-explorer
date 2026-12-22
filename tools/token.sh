@@ -28,4 +28,5 @@ if ! response=$(curl -sS -f -d client_id=quarkus-app -d client_secret=secret -d 
   echo "Keycloak ($url) no ha dado token a \"$user\": los usuarios son alice y bob." >&2
   exit 1
 fi
-jq -r .access_token <<< "$response"
+# tr: el jq de Windows acaba la línea en \r\n, y un \r dentro de la cabecera la estropea.
+jq -r .access_token <<< "$response" | tr -d '\r'

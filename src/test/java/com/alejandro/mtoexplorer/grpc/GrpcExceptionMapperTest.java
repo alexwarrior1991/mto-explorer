@@ -4,6 +4,9 @@ import com.alejandro.mtoexplorer.kp.InvalidKpException;
 import com.alejandro.mtoexplorer.kp.Kp;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
 import io.grpc.Status;
+import io.quarkus.security.AuthenticationFailedException;
+import io.quarkus.security.ForbiddenException;
+import io.quarkus.security.UnauthorizedException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +28,18 @@ class GrpcExceptionMapperTest {
         Status status = Status.FAILED_PRECONDITION.withDescription("ya importando");
         assertEquals(status, GrpcExceptionMapper.toStatus(status.asRuntimeException()));
         assertEquals(status, GrpcExceptionMapper.toStatus(status.asException()));
+    }
+
+    /** Fase 8: no son errores del servidor, y el motivo por el que un token no vale no se cuenta. */
+    @Test
+    void securityExceptionsAreNotInternal() {
+        assertEquals(Status.Code.UNAUTHENTICATED,
+                GrpcExceptionMapper.toStatus(new UnauthorizedException()).getCode());
+        assertEquals(Status.Code.PERMISSION_DENIED,
+                GrpcExceptionMapper.toStatus(new ForbiddenException()).getCode());
+        Status badToken = GrpcExceptionMapper.toStatus(new AuthenticationFailedException("firma no válida"));
+        assertEquals(Status.Code.UNAUTHENTICATED, badToken.getCode());
+        assertEquals("El token no es válido o ha caducado", badToken.getDescription());
     }
 
     @Test

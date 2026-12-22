@@ -13,6 +13,8 @@ public enum ProblemType {
     ASSISTANT_UNAVAILABLE("assistant-unavailable", "El asistente no está disponible", 503),
     ASSISTANT_BUSY("assistant-busy", "El asistente está ocupado", 503),
     ASSISTANT_PAUSED("assistant-paused", "El asistente está en pausa", 503),
+    UNAUTHENTICATED("unauthenticated", "Hace falta identificarse", 401),
+    FORBIDDEN("forbidden", "Sin permiso", 403),
     HTTP("http", "Error HTTP", 0),
     INTERNAL("internal", "Error interno", 500);
 

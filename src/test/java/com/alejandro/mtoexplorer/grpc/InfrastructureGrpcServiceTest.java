@@ -1,5 +1,6 @@
 package com.alejandro.mtoexplorer.grpc;
 
+import com.alejandro.mtoexplorer.api.Roles;
 import com.alejandro.mtoexplorer.grpc.v1.CantileverInfo;
 import com.alejandro.mtoexplorer.grpc.v1.ExecutionPackageInfo;
 import com.alejandro.mtoexplorer.grpc.v1.GetExecutionPackageRequest;
@@ -18,6 +19,7 @@ import io.grpc.StatusRuntimeException;
 import io.quarkus.grpc.GrpcClient;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.helpers.test.AssertSubscriber;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * test, que comparte puerto con HTTP.
  */
 @QuarkusTest
+@TestSecurity(user = "alice", roles = {Roles.ADMIN, Roles.USER})
 @WithTestResource(MasterFixturesResource.class)
 class InfrastructureGrpcServiceTest {
 

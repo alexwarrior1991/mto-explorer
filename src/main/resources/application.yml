@@ -184,9 +184,23 @@ quarkus:
         delay: ${mto.ai.circuit-open-seconds}
         delay-unit: seconds
 
+  # --- Seguridad (fase 8) --------------------------------------------------------
+  # Sin quarkus.oidc.auth-server-url, en quarkus:dev Dev Services levanta Keycloak (realm quarkus,
+  # alice: admin y user; bob: user) y la configura sola. tools/token.sh pide un token.
+  # Un endpoint de /api sin @Authenticated, @RolesAllowed o @PermitAll queda cerrado (401 sin token,
+  # 403 con él): lo que se olvide anotar no queda abierto. /q/* (health, openapi…) no es JAX-RS y
+  # no le afecta.
+  security:
+    jaxrs:
+      deny-unannotated-endpoints: true
+
   # --- OpenAPI -------------------------------------------------------------------
+  # security-scheme jwt: el botón Authorize de Swagger UI (Authorization: Bearer <token>). Con oidc el
+  # esquema sale sin URL: el documento se genera al compilar y la de Dev Services aún no existe.
   smallrye-openapi:
     info-title: mto-explorer
+    security-scheme: jwt
+    security-scheme-name: token
   swagger-ui:
     always-include: true
 
@@ -203,6 +217,14 @@ quarkus:
       circuit-open-seconds: 1
   # Reintentos sin espera: cada test que reintenta tardaría un segundo por intento.
   quarkus:
+    # Sin Keycloak en los tests (750 MB y ~23 s por arranque) y sin validar tokens: la identidad la
+    # pone @TestSecurity. Sin tenant-enabled: false no arranca ("auth-server-url must be configured").
+    # RealTokensTest vuelve a encenderlo con un servidor OIDC falso.
+    keycloak:
+      devservices:
+        enabled: false
+    oidc:
+      tenant-enabled: false
     fault-tolerance:
       "com.alejandro.mtoexplorer.ai.MasterAssistant$$QuarkusImpl/chat":
         retry:
@@ -221,3 +243,8 @@ quarkus:
         url: ${DB_JDBC_URL:jdbc:postgresql://localhost:5432/mto_explorer}
     redis:
       hosts: ${REDIS_URL:redis://localhost:6379}
+    # Sin valor por defecto: sin servidor OIDC, mejor no arrancar que arrancar abierto.
+    # ⚠️ Vale cualquier token del realm, también los pedidos para otra aplicación. En un realm
+    # compartido, exige el tuyo con quarkus.oidc.token.audience (QUARKUS_OIDC_TOKEN_AUDIENCE).
+    oidc:
+      auth-server-url: ${MTO_OIDC_URL}

@@ -3,7 +3,8 @@
 ## Proyecto
 `mto-explorer`: explorador de los maestros de infraestructura de MTO (`lov-master.xlsx` y
 `profile-master.xlsx`) hecho con Quarkus **para aprender Quarkus**. No depende del ecosistema
-MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los Excel.
+MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni al Keycloak de MTO; solo lee los Excel. El
+Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
 
 ## Modo de trabajo: el código lo escribe Alejandro
 - Claude **explica, da pistas, revisa y propone**. No escribe código de `src/main` salvo que
@@ -78,10 +79,21 @@ MTO: no llama a `mto-configuration`, ni a RabbitMQ, ni a Keycloak; solo lee los 
   clase de test que pregunta al asistente llama a `CircuitBreakerMaintenance.resetAll()` en su
   `@BeforeEach`. Sin `@Fallback`: el 503 que dice qué
   pasa es la respuesta honrada.
+- **Seguridad** (README, «Seguridad»; `docs/fase-8.md`): OIDC en modo *bearer token*. Las anotaciones van
+  solo en `api/` y `grpc/`, nunca en un servicio (el arranque y las tareas lo llaman sin usuario, y la
+  aplicación no arranca). Un recurso nuevo lleva `@Authenticated` en la clase, y cada método que cambia
+  algo, `@RolesAllowed(Roles.…)`; lo vigila `SecurityApiTest`. Un `@GrpcService` nuevo lleva
+  `@Authenticated`: `deny-unannotated-endpoints` no le afecta. Los roles son las constantes de `Roles`.
+  El usuario se saca de `SecurityIdentity` en el recurso y se pasa al servicio como parámetro; la
+  memoria del asistente va siempre con `AssistantService.memoryId(usuario, id)`. Un 401 lleva
+  `WWW-Authenticate` y no dice por qué no vale el token. Los tests no arrancan Keycloak: cada clase que
+  llama a la API o a gRPC lleva `@TestSecurity`, y los tokens de verdad solo en `RealTokensTest`.
 
 ## Comandos
 - `MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev`
 - `./mvnw verify` (necesita Docker: Dev Services levanta PostgreSQL y Redis)
+- Token para la API en `quarkus:dev` (fase 8): `T=$(tools/token.sh alice)` (admin) o `bob` (solo lee y
+  pregunta), y `curl -H "Authorization: Bearer $T" …`
 - Grafana (fase 6): en `quarkus:dev`, enlace en la Dev UI (`admin`/`admin`)
 - Fallos del modelo a mano (fase 7): `python3 tools/fake_ollama.py 11434 /tmp/modo.txt` con Ollama parado
 - Para el asistente: `ollama pull qwen3:8b` (o `MTO_AI_MODEL=<otro>`); Ollama en `localhost:11434`.

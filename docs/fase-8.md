@@ -28,6 +28,11 @@ saber para escribirla:
 Todo lo que aquí se dice que pasa se comprobó con un prototipo sobre este proyecto (Quarkus 3.40.2,
 Keycloak 26.8.1). Lo que no se probó lo dice.
 
+La solución de referencia ya está en el código: las anotaciones de `api/` y `grpc/` con los roles de
+`Roles`, `ProblemMappers`, `GrpcExceptionMapper`, `AssistantResource` y `AssistantService.memoryId`,
+`application.yml`, `SecurityApiTest` y `RealTokensTest`. Si quieres hacer la fase tú, no los mires hasta
+terminar cada paso.
+
 📖 <https://quarkus.io/guides/security-oidc-bearer-token-authentication> ·
 <https://quarkus.io/guides/security-openid-connect-dev-services> ·
 <https://quarkus.io/guides/security-authorize-web-endpoints-reference> ·
@@ -91,8 +96,8 @@ y las fechas cambian en cada arranque):
 ```
 
 - **El nombre sale de `upn`** y **los roles de `groups`**: es el formato de MicroProfile JWT, que Quarkus
-  lee sin configurar nada. Con otro Keycloak los roles pueden venir en `realm_access.roles`
-  (Límites).
+  lee sin configurar nada. Si no hay `groups`, los busca en `realm_access.roles`, donde los suele poner
+  Keycloak, y el nombre en `preferred_username`: también se probó, sin configurar nada.
 - `iss` lleva el puerto del contenedor, que cambia en cada arranque. Un token de una sesión de
   `quarkus:dev` no vale en la siguiente.
 
@@ -101,12 +106,13 @@ y las fechas cambian en cada arranque):
 | Petición | Respuesta |
 |---|---|
 | `GET /api/lovs`, sin token | **200**: la extensión sola no protege nada |
-| Con `@Authenticated` en `ExecutionPackageResource`, `GET /api/eps` sin token | 401, **sin cuerpo** |
+| Con `@Authenticated` en `ExecutionPackageResource`, `GET /api/eps` sin token | 401, **sin cuerpo**, con `WWW-Authenticate: Bearer` |
 | Lo mismo, con token de bob | 200 |
 | Con `@RolesAllowed("admin")` en `POST /api/loads`: bob | 403, **sin cuerpo** |
 | Lo mismo, alice | 200 |
 | `GET /api/eps` con un token inventado | 401, cuerpo **texto**: `Token issued to client quarkus-app is not active` |
 | `GET /q/health` sin token | 200 |
+| `GET /q/health` con un token inventado | **401**: Quarkus mira el token antes que la ruta |
 
 Lo que sale de aquí:
 1. **Añadir la extensión no cierra nada.** Lo que no esté anotado sigue abierto (paso 3).
@@ -175,12 +181,13 @@ Tres anotaciones, en una clase (todos sus métodos) o en un método (gana a la d
 
 Las anotaciones van en la **puerta de entrada**: los recursos REST y el servicio gRPC. No en
 `service/` ni en `imports/`, y se comprobó por qué. Con `@RolesAllowed("admin")` en
-`MasterImportService.importIfChanged`:
+`MasterImportService.importIfChanged`, **la aplicación no arranca**: `StartupImport` falla con
+`io.quarkus.security.UnauthorizedException`.
 
-**La aplicación no arranca**: `StartupImport` falla con `io.quarkus.security.UnauthorizedException`. La importación del arranque (`StartupImport`) y el vigilante de la fase 4
-(`MasterWatchJob`) llaman al servicio **sin petición y sin usuario**. Para ellos no hay token: son la
-propia aplicación. La seguridad decide quién puede *pedir* algo desde fuera; lo que la aplicación hace
-por su cuenta no pasa por ella.
+La importación del arranque (`StartupImport`) y el vigilante de la fase 4 (`MasterWatchJob`) llaman al
+servicio **sin petición y sin usuario**. Para ellos no hay token: son la propia aplicación.
+La seguridad decide quién puede *pedir* algo desde fuera; lo que la aplicación hace por su cuenta no
+pasa por ella.
 
 Encaja con las capas (CLAUDE.md): `api/` y `grpc/` son la frontera. Allí se valida lo que entra, y
 ahora también quién entra.
@@ -220,6 +227,14 @@ anotarlo todo explícitamente.
 > `.policy`). Sirve para rutas que no son JAX-RS. Aquí todo es JAX-RS, y la anotación al lado del método
 > se lee mejor. No se ha probado en este proyecto.
 
+**Lo que no cubre.** Dos descuidos que siguen abiertos:
+- Un `POST` nuevo en una clase `@Authenticated`, sin su `@RolesAllowed`: está anotado (por la clase), así
+  que cualquiera con sesión puede llamarlo.
+- Un `@GrpcService` nuevo sin anotar: el ajuste es solo de JAX-RS.
+
+El primero lo puede vigilar un test que lea `/q/openapi`: el `security` de una operación lleva sus roles
+(`[{"token":["admin"]}]`), y vacío si solo pide sesión (`[{"token":[]}]`).
+
 **Tu tarea.** Activa `deny-unannotated-endpoints` y comprueba que no queda ningún `GET` en 403 con
 alice: si alguno lo está, te faltaba anotarlo.
 
@@ -242,12 +257,13 @@ Con un `@ServerExceptionMapper` para cada una en `ProblemMappers`, se comprobó 
 - las tres pasan por su mapper y salen como `application/problem+json`;
 - la de `AuthenticationFailedException` también, aunque la autenticación ocurre antes de llegar a
   JAX-RS (con la autenticación *proactiva*, que es la de por defecto);
-- el 401 de un token que no vale conserva la cabecera `WWW-Authenticate: Bearer`, que dice al cliente
-  qué esquema espera. El 401 sin token no la lleva, ni antes ni después del mapper.
+- ⚠️ **el 401 sin token pierde la cabecera `WWW-Authenticate: Bearer`**. La pone el mapper de Quarkus,
+  que es justo el que sustituyes, y un 401 tiene que llevarla (RFC 9110, §15.5.2): dice al cliente qué
+  esquema se espera. Hay que ponerla a mano. En el del token que no vale ya viene puesta.
 
 **Tu tarea**
-1. Los tres mappers. ¿Tipos nuevos en `ProblemType` (`unauthenticated`, `forbidden`) o el `http`
-   genérico? Decide, como en la fase 7 con `assistant-busy`.
+1. Los tres mappers, con su `WWW-Authenticate`. ¿Tipos nuevos en `ProblemType` (`unauthenticated`,
+   `forbidden`) o el `http` genérico? Decide, como en la fase 7 con `assistant-busy`.
 2. **El `detail` no explica por qué falló un token.** «Token issued to client quarkus-app is not
    active» le dice a quien prueba tokens qué ha fallado. Al cliente, algo genérico. El motivo, al log,
    y no como error: un token caducado es lo normal.
@@ -273,6 +289,7 @@ Lo que se vio con `@Authenticated` en `InfrastructureGrpcService`:
 |---|---|
 | Con token de bob en los metadatos | Contesta |
 | Sin token | **`INTERNAL: Ha ocurrido un error inesperado`**, y en el log un `ERROR … Error no controlado en una llamada gRPC: io.quarkus.security.UnauthorizedException` |
+| Con un token inventado | `UNAUTHENTICATED`, pero no del servicio: Quarkus responde un 401 de HTTP antes de llegar a gRPC, y el cliente lo traduce |
 
 **La trampa:** `GrpcExceptionMapper` (fase 3) convierte en `INTERNAL` todo lo que no conoce, y no
 conoce las excepciones de seguridad. El cliente ve «error del servidor» en lugar de «falta el token», y
@@ -487,7 +504,12 @@ Sin `MTO_OIDC_URL`, `%prod` no arranca, y está bien que no arranque: es mejor q
 
 **Tu tarea.** La línea de `%prod` y su variable en el README. Pruébalo, si quieres, con el Keycloak de
 Dev Services: `MTO_OIDC_URL=http://localhost:<puerto>/realms/quarkus java -jar target/quarkus-app/quarkus-run.jar`.
-No se ha probado.
+
+Se probó así, y salieron dos cosas:
+- Sin la variable, no arranca: `'quarkus.oidc.auth-server-url' property must be configured`.
+- ⚠️ **Vale el token de cualquier cliente del realm.** Uno pedido para otra aplicación (`azp: otro`) entró
+  sin problema. En un realm compartido hay que exigir que el token sea para esta, con
+  `quarkus.oidc.token.audience` (y que Keycloak ponga ese `aud`). Con el ajuste, ese mismo token da 401.
 
 ### Extra: quién en las trazas
 
@@ -500,9 +522,8 @@ quarkus:
 ```
 
 El *End User Span Processor* añade a los spans de cada petición quién la hizo. Se comprobó con
-`@TestSecurity` e `InMemoryTelemetry`:
-
-el span de servidor de `GET /api/eps` llevaba `enduser.id=bob` y `enduser.role=[user]`.
+`@TestSecurity` e `InMemoryTelemetry`: el span de servidor de `GET /api/eps` llevaba
+`enduser.id=bob` y `enduser.role=[user]`.
 
 Útil para responder «¿quién recargó los maestros a las 10:14?» desde Tempo. ⚠️ Pero es un dato
 personal en las trazas, y en la fase 6 se decidió que las trazas no llevan datos de más
@@ -536,8 +557,11 @@ c() { curl -s -o /dev/null -w "%{http_code}\n" "$@"; }
 
 ## Límites y siguientes pasos
 
-- **Roles en otro sitio.** Un Keycloak de verdad suele mandar los roles en `realm_access.roles` y no
-  en `groups`. Se configura con `quarkus.oidc.roles.role-claim-path`. No se ha probado aquí.
+- **Roles en otro sitio.** `groups` y `realm_access.roles` se leen solos. Para cualquier otro claim está
+  `quarkus.oidc.roles.role-claim-path`. No se ha probado aquí.
+- **El token solo se mira al conectar.** Un SSE abierto con un token de 8 s seguía recibiendo a los 25 s,
+  cuando ese mismo token ya daba 401 en una petición nueva. Quitarle el acceso a alguien no corta lo que
+  ya tiene abierto.
 - **Un realm propio.** Con `quarkus.keycloak.devservices.realm-path` se importa un realm de un fichero
   JSON (roles con nombre de negocio, más usuarios). Útil cuando `admin` y `user` se queden cortos. No se
   ha probado aquí.
@@ -561,6 +585,7 @@ c() { curl -s -o /dev/null -w "%{http_code}\n" "$@"; }
 - La seguridad está en `api/` y `grpc/`; la importación del arranque y las tareas siguen funcionando.
 - `./mvnw verify` pasa sin Keycloak, con `@TestSecurity` en los tests de API y al menos un test con
   tokens de verdad (`OidcWiremockTestResource`).
+- El 401 lleva `WWW-Authenticate: Bearer`, con y sin token.
 - Swagger UI tiene el botón *Authorize*.
 - README («Plan», una sección «Seguridad», la tabla de tests y `MTO_OIDC_URL`), CLAUDE.md (una regla) y
   `docs/probar.md` (una sección «Fase 8») al día, como en las fases anteriores.

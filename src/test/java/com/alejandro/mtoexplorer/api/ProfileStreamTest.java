@@ -5,6 +5,7 @@ import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.path.json.JsonPath;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * páginas sin que el cliente lo note.
  */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @TestProfile(ProfileStreamTest.SmallPages.class)
 @WithTestResource(MasterFixturesResource.class)
 class ProfileStreamTest {

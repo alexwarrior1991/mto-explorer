@@ -1,6 +1,7 @@
 package com.alejandro.mtoexplorer.observability;
 
 import com.alejandro.mtoexplorer.ai.ScriptedChatModel;
+import com.alejandro.mtoexplorer.api.Roles;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -11,6 +12,7 @@ import io.opentelemetry.sdk.metrics.data.PointData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
 import jakarta.inject.Inject;
@@ -31,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Grafana: la forma de las trazas, el sampler, la relación entre un log y su traza, y las métricas.
  */
 @QuarkusTest
+@TestSecurity(user = "alice", roles = {Roles.ADMIN, Roles.USER})
 @WithTestResource(MasterFixturesResource.class)
 class TelemetryTest {
 

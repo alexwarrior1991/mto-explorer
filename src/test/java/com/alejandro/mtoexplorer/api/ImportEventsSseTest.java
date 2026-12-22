@@ -4,6 +4,7 @@ import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.path.json.JsonPath;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * línea a línea. En SSE cada evento son varias líneas ("event:import", "data:{...}") y una vacía.
  */
 @QuarkusTest
+@TestSecurity(user = "alice", roles = {Roles.ADMIN, Roles.USER})
 @WithTestResource(MasterFixturesResource.class)
 class ImportEventsSseTest {
 

@@ -1,0 +1,2 @@
+# Con autocrlf, Git en Windows pondría \r\n y bash no podría ejecutarlos.
+*.sh text eol=lf
