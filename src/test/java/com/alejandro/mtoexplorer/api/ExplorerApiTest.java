@@ -3,6 +3,7 @@ package com.alejandro.mtoexplorer.api;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
@@ -17,6 +18,7 @@ import static org.hamcrest.Matchers.nullValue;
  * La API sobre los maestros de prueba de {@code MasterFixtures}, cargados al arrancar.
  */
 @QuarkusTest
+@TestSecurity(user = "alice", roles = {Roles.ADMIN, Roles.USER})
 @WithTestResource(MasterFixturesResource.class)
 class ExplorerApiTest {
 

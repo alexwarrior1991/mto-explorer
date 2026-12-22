@@ -3,6 +3,7 @@ package com.alejandro.mtoexplorer.api;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -15,6 +16,7 @@ import static org.hamcrest.Matchers.hasSize;
 
 /** La foto de calidad por HTTP: sacarla a mano y leer el histórico. */
 @QuarkusTest
+@TestSecurity(user = "alice", roles = {Roles.ADMIN, Roles.USER})
 @WithTestResource(MasterFixturesResource.class)
 class QualityHistoryApiTest {
 

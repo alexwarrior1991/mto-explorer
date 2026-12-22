@@ -16,6 +16,7 @@ import com.alejandro.mtoexplorer.service.ProfileService;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
 import io.grpc.Status;
 import io.quarkus.grpc.GrpcService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 
@@ -27,8 +28,14 @@ import io.smallrye.mutiny.Uni;
  * <p>Es la misma capa que un recurso REST: traduce la petición, llama a un servicio y convierte el
  * resultado ({@link ProtoMapper}). Los errores de negocio los convierte en {@code Status} un solo
  * sitio, {@link GrpcExceptionMapper}, como hace {@code ProblemMappers} para REST.
+ *
+ * <p>Pide sesión, como los {@code GET} de la API (fase 8): el token va en el metadato
+ * {@code authorization}, {@code Bearer <token>}. Comparte el puerto con HTTP, y con él la
+ * autenticación. {@code deny-unannotated-endpoints} es solo de JAX-RS: aquí, sin la anotación, todo
+ * quedaría abierto.
  */
 @GrpcService
+@Authenticated
 public class InfrastructureGrpcService implements Infrastructure {
 
     private final ExecutionPackageService executionPackages;

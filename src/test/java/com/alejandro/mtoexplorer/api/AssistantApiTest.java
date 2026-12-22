@@ -11,6 +11,7 @@ import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
 import jakarta.inject.Inject;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * la memoria, la ejecución de las herramientas contra la base de datos y los errores.
  */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @WithTestResource(MasterFixturesResource.class)
 class AssistantApiTest {
 

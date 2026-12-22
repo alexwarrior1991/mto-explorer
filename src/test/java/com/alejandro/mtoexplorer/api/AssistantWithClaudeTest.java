@@ -5,6 +5,7 @@ import dev.langchain4j.exception.AuthenticationException;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import static org.hamcrest.Matchers.not;
  * <p>{@code @TestProfile} reinicia Quarkus, y hace falta: el proveedor es una propiedad de build.
  */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @TestProfile(AssistantWithClaudeTest.Claude.class)
 class AssistantWithClaudeTest {
 

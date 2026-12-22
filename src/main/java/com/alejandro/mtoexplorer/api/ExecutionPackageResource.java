@@ -6,6 +6,7 @@ import com.alejandro.mtoexplorer.api.dto.StationDto;
 import com.alejandro.mtoexplorer.api.dto.TrackDto;
 import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.service.ExecutionPackageService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -17,6 +18,7 @@ import java.util.List;
 
 @Path("/api/eps")
 @Tag(name = "Paquetes", description = "Paquetes de ejecución, sus estaciones y sus vías")
+@Authenticated
 public class ExecutionPackageResource {
 
     private final ExecutionPackageService service;

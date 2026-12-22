@@ -11,7 +11,8 @@ con Claude.
 ## Requisitos
 
 - Java 21 o superior.
-- Docker arrancado: Dev Services levanta PostgreSQL y Redis en desarrollo y en los tests.
+- Docker arrancado: Dev Services levanta PostgreSQL y Redis en desarrollo y en los tests, y Keycloak
+  solo en desarrollo.
 - Para el asistente (fase 5), [Ollama](https://ollama.com/download) con un modelo descargado:
   `ollama pull qwen3:8b`. O, en su lugar, una clave de API de Anthropic para usar Claude
   (`MTO_AI_PROVIDER=anthropic`). Sin ninguno la aplicación arranca igual y `POST /api/assistant`
@@ -20,6 +21,8 @@ con Claude.
   Docker (imagen `grafana/otel-lgtm`, ~2,9 GB la primera vez).
 - Para provocar fallos del modelo a mano (fase 7), Python 3: `tools/fake_ollama.py` es un Ollama
   falso que falla o tarda cuando se le dice.
+- Para la seguridad (fase 8), nada más: en desarrollo Quarkus levanta Keycloak en Docker (imagen
+  `quay.io/keycloak/keycloak`, ~750 MB la primera vez). `tools/token.sh` le pide un token (`jq`).
 - Nada más: Maven viene con el wrapper (`./mvnw`).
 
 ## Arrancar
@@ -28,10 +31,17 @@ con Claude.
 MTO_DATA_DIR=/ruta/a/mto-configuration/data ./mvnw quarkus:dev
 ```
 
-- Dev UI: <http://localhost:8090/q/dev-ui> (también para llamar al servicio gRPC)
-- Swagger UI: <http://localhost:8090/q/swagger-ui>
+- Dev UI: <http://localhost:8090/q/dev-ui>
+- Swagger UI: <http://localhost:8090/q/swagger-ui> (con *Authorize* y un token de `tools/token.sh`)
 - Salud: <http://localhost:8090/q/health>
 - Grafana (trazas, métricas y logs): el enlace está en la Dev UI; usuario `admin` / `admin`
+
+`/api` y el servicio gRPC piden un token (fase 8, «Seguridad»). En desarrollo:
+
+```bash
+T=$(tools/token.sh alice)      # administradora; bob solo lee y pregunta al asistente
+curl -s -H "Authorization: Bearer $T" localhost:8090/api/eps | jq length
+```
 
 Tests: `./mvnw verify`.
 
@@ -57,6 +67,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 5 | Asistente para preguntar por los maestros en lenguaje natural | LangChain4j, `@RegisterAiService`, `@Tool`, memoria de conversación, `@HandleToolExecutionError`, Ollama en local, un `ChatModel` falso para los tests | [fase-5.md](docs/fase-5.md) |
 | 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
 | 7 | Que el asistente aguante a un modelo que falla: una pregunta a la vez, reintentar lo pasajero, dejar de llamar a quien no contesta | SmallRye Fault Tolerance (`@Bulkhead`, `@Retry`, `@CircuitBreaker`; por qué no `@Timeout`), excepciones reintentables de LangChain4j, configuración por método, métricas `ft.*`, `CircuitBreakerMaintenance` en los tests | [fase-7.md](docs/fase-7.md) |
+| 8 | Que no cualquiera pueda hacer cualquier cosa: leer con sesión, recargar y pausar solo los administradores, cada conversación del asistente de quien la empieza | OIDC con `quarkus-oidc` (*bearer token*), Dev Services de Keycloak, `@Authenticated` y `@RolesAllowed`, `deny-unannotated-endpoints`, `SecurityIdentity`, 401/403 en problem+json y en gRPC, `@TestSecurity` y `OidcWiremockTestResource` | [fase-8.md](docs/fase-8.md) |
 
 ## Estructura
 
@@ -65,7 +76,8 @@ Por capas: cada una solo conoce la de debajo.
 ```
             HTTP y gRPC (los dos en el 8090)
              │
-  api/            recursos REST: leen y validan parámetros, llaman a un servicio, devuelven DTO
+  api/            recursos REST: leen y validan parámetros, llaman a un servicio, devuelven DTO.
+                  Aquí y en grpc/ se decide quién puede llamar (fase 8; los roles, en Roles)
   ├── dto/        el contrato JSON (records)
   ├── mapper/     entidad / modelo → DTO (formato: PK "17+858.5", tangente "1:9"…)
   └── error/      excepciones → application/problem+json (RFC 9457)
@@ -109,7 +121,7 @@ Por capas: cada una solo conoce la de debajo.
 
 `src/main/resources/db/migration/` tiene las migraciones Flyway, y `docs/maestros.md` las hojas y
 columnas de los maestros. `tools/fake_ollama.py` es un Ollama falso para provocar fallos a mano
-(fase 7).
+(fase 7), y `tools/token.sh` pide un token al Keycloak de desarrollo (fase 8).
 
 ### Relaciones
 
@@ -164,8 +176,9 @@ Scheduler). Una importación que no carga nada (los dos ficheros `UNCHANGED`) no
 `connected` al conectar y un comentario `: ping` cada 25 s.
 
 ```bash
-curl -N localhost:8090/api/loads/events      # en una terminal
-curl -X POST localhost:8090/api/loads         # en otra
+A="Authorization: Bearer $(tools/token.sh alice)"        # en las dos terminales
+curl -N -H "$A" localhost:8090/api/loads/events         # en una
+curl -X POST -H "$A" localhost:8090/api/loads           # en otra
 ```
 
 ### gRPC
@@ -181,12 +194,14 @@ comparte el puerto 8090 con REST:
 | `LookupProfiles` | bidireccional | un `GetProfile` por cada clave que manda el cliente; la que no existe responde `error` y el stream sigue |
 | `WatchImports` | streaming del servidor, sin fin | `GET /api/loads/events` |
 
-Los errores salen como `Status` (`GrpcExceptionMapper`): `NOT_FOUND`, `INVALID_ARGUMENT` o
-`INTERNAL` sin detalle. Con el servicio de reflexión encendido, `grpcurl` lo descubre solo:
+Los errores salen como `Status` (`GrpcExceptionMapper`): `NOT_FOUND`, `INVALID_ARGUMENT`,
+`UNAUTHENTICATED` (sin token) o `INTERNAL` sin detalle.
+Con el servicio de reflexión encendido, `grpcurl` lo descubre solo:
 
 ```bash
 grpcurl -plaintext localhost:8090 list
-grpcurl -plaintext -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:8090 mto.explorer.v1.Infrastructure/GetProfile
+grpcurl -plaintext -H "authorization: Bearer $(tools/token.sh bob)" \
+  -d '{"ep":"EP11A","track":"TRACK 1","order":3}' localhost:8090 mto.explorer.v1.Infrastructure/GetProfile
 ```
 
 ### Tareas programadas
@@ -213,6 +228,7 @@ máquina.
 
 ```bash
 curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(tools/token.sh bob)" \
   -d '{"question":"¿Cuántos seccionadores de EP11A unen dos vías?"}' | jq
 ```
 
@@ -229,7 +245,7 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   `ollama pull` que falta. Ocupado o en pausa tras varios fallos: otros dos 503, en «Tolerancia a
   fallos».
 - La conversación sigue con el `conversation` de la respuesta; `DELETE /api/assistant/{conversation}`
-  la olvida. La memoria está en RAM: un reinicio la borra.
+  la olvida. La memoria está en RAM: un reinicio la borra. Es de quien la empezó («Seguridad»).
 - Modelo y dirección: `MTO_AI_MODEL` (por defecto `qwen3:8b`) y `OLLAMA_URL`. Tiene que ser un modelo
   que sepa usar herramientas.
 - **Claude en vez de Ollama**: `MTO_AI_PROVIDER=anthropic` y `ANTHROPIC_API_KEY` (de
@@ -304,6 +320,44 @@ anida siempre igual, `Retry(CircuitBreaker(Bulkhead(chat)))`.
 que tardaba 38,6 s en lugar de 8, la clave `$$QuarkusImpl` y los rechazos del bulkhead que abrían el
 circuito.
 
+### Seguridad (OIDC con Keycloak)
+
+La aplicación no tiene login: recibe un token (`Authorization: Bearer …`), comprueba con
+`quarkus-oidc` que es del servidor de identidad y que no ha caducado, y saca de él quién es y sus
+roles.
+
+| Quién | Puede | Anotación |
+|---|---|---|
+| Cualquiera con token | Leer: los `GET` de `/api` (también el SSE) y el servicio gRPC | `@Authenticated` en la clase |
+| Rol `user` | Preguntar al asistente y olvidar **sus** conversaciones | `@RolesAllowed(Roles.USER)` en `AssistantResource` |
+| Rol `admin` | Recargar los maestros, pausar y reanudar tareas, sacar la foto de calidad | `@RolesAllowed(Roles.ADMIN)` en cada método |
+| Sin token | `/q/*`: salud, OpenAPI y Swagger UI (`/q/dev-ui` solo existe en desarrollo) | |
+
+- **En desarrollo**, Dev Services levanta un Keycloak propio con dos usuarios: `alice` (`admin` y
+  `user`) y `bob` (`user`), con la contraseña igual al nombre. `tools/token.sh alice` pide un token;
+  dura 10 minutos.
+- **En producción**, `MTO_OIDC_URL` es la dirección del realm
+  (`https://sso.example.com/realms/mto`). Sin ella la aplicación no arranca. ⚠️ Vale cualquier token
+  del realm, también el que se pidió para otra aplicación: si el realm es compartido, exige el tuyo
+  con `QUARKUS_OIDC_TOKEN_AUDIENCE`.
+- **Cerrado por defecto**: con `deny-unannotated-endpoints`, un endpoint REST sin anotar
+  queda cerrado para todos (401 sin token, 403 con cualquiera). `SecurityApiTest` lee el OpenAPI y falla
+  si hay uno sin anotar, o uno que cambia algo sin pedir un rol. ⚠️ gRPC no tiene ese ajuste: un `@GrpcService` nuevo sin `@Authenticated` queda
+  abierto.
+- **La seguridad va en `api/` y `grpc/`**, nunca en los servicios: la importación del arranque y las
+  tareas los llaman sin usuario, y con `@RolesAllowed` en un servicio la aplicación no arranca.
+- **Errores**: 401 `/problems/unauthenticated` (sin token, o con uno que no vale) y 403
+  `/problems/forbidden` (sin el rol); en gRPC, `UNAUTHENTICATED` y `PERMISSION_DENIED`. El 401 no
+  cuenta por qué no vale un token (el motivo va al log en DEBUG) y lleva `WWW-Authenticate: Bearer`.
+- **Un token malo es un 401 en todas partes**, también en `/q/health`: Quarkus lo mira antes que la
+  ruta. Quien consulte la salud no debe mandar ninguno.
+- **La conversación es de quien la empieza**: el asistente guarda la memoria con usuario e id
+  (`AssistantService.memoryId`). Con el id de otro se empieza una conversación nueva, sin un 403 que
+  confirme que ese id existe.
+- **El token se mira al conectar**: un SSE ya abierto sigue aunque el token caduque.
+
+[fase-8.md](docs/fase-8.md) cuenta lo que se midió y las trampas.
+
 ### Dónde hay `Multi`
 
 - `GET /api/profiles/stream`: los perfiles en streaming (NDJSON). `ProfileService.stream` pide
@@ -337,6 +391,8 @@ circuito.
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
+| Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |
+| Tokens de verdad | `RealTokensTest` | `@TestProfile` que enciende OIDC + `OidcWiremockTestResource`: un servidor OIDC falso que firma tokens. Un token inventado, el token por gRPC, y dos usuarios en la misma conversación |
 | Asistente con Claude | `AssistantWithClaudeTest` | `@TestProfile` con `mto.ai.provider=anthropic` (es de build: reinicia Quarkus) + `ScriptedChatModel` |
 | Sampler y métricas | `ImportSamplerTest`, `ImportMetricsTest` | Unitarios: un `SdkTracerProvider` con el sampler, y un `SimpleMeterRegistry` (los medidores del puente no se pueden leer: dan `NaN`) |
 | Telemetría | `TelemetryTest` | `@QuarkusTest` + `InMemoryTelemetry`: exportadores en memoria como beans CDI (Quarkus los usa en lugar de OTLP); lee la forma de las trazas, la relación log–traza y las métricas exportadas |

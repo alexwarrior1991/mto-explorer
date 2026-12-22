@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -33,7 +35,7 @@ class AssistantServiceTest {
                 .thenThrow(new ModelNotFoundException("model \"qwen3:8b\" not found, try pulling it first"));
 
         AssistantUnavailableException e = assertThrows(AssistantUnavailableException.class,
-                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask(null, "hola"));
+                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("bob", null, "hola"));
 
         assertTrue(e.getMessage().contains("(ollama, modelo qwen3:8b)"), e.getMessage());
         assertTrue(e.getMessage().endsWith("ollama pull qwen3:8b"), e.getMessage());
@@ -46,7 +48,7 @@ class AssistantServiceTest {
                 .thenThrow(new AuthenticationException("invalid x-api-key"));
 
         AssistantUnavailableException e = assertThrows(AssistantUnavailableException.class,
-                () -> service(assistant, AiProvider.ANTHROPIC, "claude-haiku-5-5").ask(null, "hola"));
+                () -> service(assistant, AiProvider.ANTHROPIC, "claude-haiku-5-5").ask("bob", null, "hola"));
 
         assertTrue(e.getMessage().contains("(anthropic, modelo claude-haiku-5-5): invalid x-api-key"), e.getMessage());
         assertTrue(e.getMessage().contains("ANTHROPIC_API_KEY"), e.getMessage());
@@ -60,7 +62,7 @@ class AssistantServiceTest {
                 .thenThrow(new ProcessingException(new ConnectException("Connection refused")));
 
         AssistantUnavailableException e = assertThrows(AssistantUnavailableException.class,
-                () -> service(assistant, AiProvider.ANTHROPIC, "claude-haiku-5-5").ask("c1", "hola"));
+                () -> service(assistant, AiProvider.ANTHROPIC, "claude-haiku-5-5").ask("bob", "c1", "hola"));
 
         assertTrue(e.getMessage().contains("Connection refused"), e.getMessage());
     }
@@ -68,9 +70,44 @@ class AssistantServiceTest {
     @Test
     void anAnswerKeepsItsConversation() {
         MasterAssistant assistant = mock(MasterAssistant.class);
-        when(assistant.chat("c1", "hola")).thenReturn("buenas");
+        when(assistant.chat("bob/c1", "hola")).thenReturn("buenas");
 
-        assertEquals(new Answer("c1", "buenas"), service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("c1", "hola"));
+        assertEquals(new Answer("c1", "buenas"), service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("bob", "c1", "hola"));
+    }
+
+    /**
+     * Fase 8: el cliente ve el mismo id, pero la memoria es otra. Con el modelo y el {@code DELETE}, en
+     * {@code RealTokensTest}.
+     */
+    @Test
+    void theSameConversationIdIsADifferentMemoryForEachUser() {
+        MasterAssistant assistant = mock(MasterAssistant.class);
+        when(assistant.chat(anyString(), anyString())).thenReturn("vale");
+        AssistantService service = service(assistant, AiProvider.OLLAMA, "qwen3:8b");
+
+        Answer alice = service.ask("alice", null, "secreto de alice");
+        Answer bob = service.ask("bob", alice.conversation(), "¿qué dijo alice?");
+
+        assertEquals(alice.conversation(), bob.conversation());
+        verify(assistant).chat("alice/" + alice.conversation(), "secreto de alice");
+        verify(assistant).chat("bob/" + alice.conversation(), "¿qué dijo alice?");
+    }
+
+    /** El usuario va codificado: la primera / siempre separa usuario y conversación. */
+    @Test
+    void aSlashInTheUserCannotReachAnotherUsersConversation() {
+        assertEquals("a%2Fb/c", AssistantService.memoryId("a/b", "c"));
+        assertEquals("a/b/c", AssistantService.memoryId("a", "b/c"));
+    }
+
+    @Test
+    void aConversationWithoutUserIsRejected() {
+        MasterAssistant assistant = mock(MasterAssistant.class);
+        AssistantService service = service(assistant, AiProvider.OLLAMA, "qwen3:8b");
+
+        assertThrows(IllegalArgumentException.class, () -> service.ask(null, null, "hola"));
+        assertThrows(IllegalArgumentException.class, () -> service.ask(" ", "c1", "hola"));
+        verifyNoInteractions(assistant);
     }
 
     @Test
@@ -79,7 +116,7 @@ class AssistantServiceTest {
         when(assistant.chat(anyString(), anyString())).thenThrow(new BulkheadException("rejected from bulkhead"));
 
         AssistantBusyException e = assertThrows(AssistantBusyException.class,
-                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask(null, "hola"));
+                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("bob", null, "hola"));
 
         assertEquals(AssistantService.BUSY_RETRY_AFTER, e.retryAfter());
     }
@@ -91,7 +128,7 @@ class AssistantServiceTest {
                 .thenThrow(new CircuitBreakerOpenException("circuit breaker is open"));
 
         AssistantPausedException e = assertThrows(AssistantPausedException.class,
-                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask(null, "hola"));
+                () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("bob", null, "hola"));
 
         assertEquals(Duration.ofSeconds(30), e.retryAfter());
         assertTrue(e.getMessage().contains("durante 30 s"), e.getMessage());

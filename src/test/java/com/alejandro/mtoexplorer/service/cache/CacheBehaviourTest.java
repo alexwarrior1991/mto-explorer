@@ -1,5 +1,6 @@
 package com.alejandro.mtoexplorer.service.cache;
 
+import com.alejandro.mtoexplorer.api.Roles;
 import com.alejandro.mtoexplorer.imports.FileImportResult;
 import com.alejandro.mtoexplorer.imports.FileImportResult.Status;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
@@ -10,6 +11,7 @@ import com.alejandro.mtoexplorer.repository.ProfileRepository;
 import io.quarkus.hibernate.reactive.panache.Panache;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.event.Event;
@@ -31,6 +33,7 @@ import static org.hamcrest.Matchers.is;
  * cambia, sale de Redis.
  */
 @QuarkusTest
+@TestSecurity(user = "bob", roles = Roles.USER)
 @WithTestResource(MasterFixturesResource.class)
 class CacheBehaviourTest {
 

@@ -4,6 +4,7 @@ import com.alejandro.mtoexplorer.api.dto.DisconnectorDto;
 import com.alejandro.mtoexplorer.api.dto.SectionInsulatorDto;
 import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.service.SectioningService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Uni;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.ws.rs.GET;
@@ -18,6 +19,7 @@ import static com.alejandro.mtoexplorer.api.QueryParams.blankToNull;
 
 @Path("/api/sectioning")
 @Tag(name = "Seccionamiento", description = "Seccionadores y aisladores de sección con sus agujas")
+@Authenticated
 public class SectioningResource {
 
     private final SectioningService service;

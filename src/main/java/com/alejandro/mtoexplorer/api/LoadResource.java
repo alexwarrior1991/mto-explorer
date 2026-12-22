@@ -7,9 +7,11 @@ import com.alejandro.mtoexplorer.api.mapper.DtoMapper;
 import com.alejandro.mtoexplorer.imports.ImportHistoryService;
 import com.alejandro.mtoexplorer.imports.MasterImportService;
 import com.alejandro.mtoexplorer.imports.event.ImportFeed;
+import io.quarkus.security.Authenticated;
 import io.smallrye.common.annotation.Blocking;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
@@ -28,6 +30,7 @@ import java.util.List;
 
 @Path("/api/loads")
 @Tag(name = "Cargas", description = "Importación de los maestros y su historial")
+@Authenticated
 public class LoadResource {
 
     /**
@@ -67,6 +70,10 @@ public class LoadResource {
      *   <li>un comentario cada {@value #HEARTBEAT_SECONDS} s: los proxies cortan las conexiones que
      *       llevan un rato sin tráfico. Un comentario SSE (": ping") no es un evento para el cliente.
      * </ul>
+     *
+     * <p>Pide sesión como el resto de la clase. El {@code EventSource} del navegador no puede mandar
+     * cabeceras, así que no puede mandar el token: con {@code curl -N -H "Authorization: Bearer …"} sí.
+     * Un navegador necesitaría una cookie de sesión o {@code fetch} con un {@code ReadableStream}.
      */
     @GET
     @Path("/events")
@@ -96,10 +103,13 @@ public class LoadResource {
     }
 
     /**
-     * Bloqueante: lee Excel. {@code @Blocking} lo saca del event loop a un hilo worker.
+     * Bloqueante: lee Excel. {@code @Blocking} lo saca del event loop a un hilo worker. Solo
+     * {@link Roles#ADMIN}: la importación del arranque y el vigilante llaman al servicio sin pasar
+     * por aquí, y sin usuario.
      */
     @POST
     @Blocking
+    @RolesAllowed(Roles.ADMIN)
     @Operation(summary = "Vuelve a importar los maestros; con force=false solo los que han cambiado")
     public List<ImportResultDto> reload(@QueryParam("force") @DefaultValue("true") boolean force) {
         return DtoMapper.toDtos(force ? imports.importAll() : imports.importIfChanged(), DtoMapper::toDto);
