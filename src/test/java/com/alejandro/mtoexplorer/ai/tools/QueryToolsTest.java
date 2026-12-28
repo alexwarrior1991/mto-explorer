@@ -3,7 +3,11 @@ package com.alejandro.mtoexplorer.ai.tools;
 import com.alejandro.mtoexplorer.ai.tools.CantileverQueryTools.CantileverMatch;
 import com.alejandro.mtoexplorer.ai.tools.CantileverQueryTools.MeasuredCantilever;
 import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeFacts;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeList;
 import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeMatches;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeRow;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.FamilyFacts;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.UseFacts;
 import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.MeasuredProfile;
 import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.ProfileMatches;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatch;
@@ -11,6 +15,7 @@ import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatch
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.InsulatorMatches;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.PoleFacts;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.SwitchFacts;
+import com.alejandro.mtoexplorer.entity.Lov;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import com.alejandro.mtoexplorer.repository.criteria.CantileverField;
 import com.alejandro.mtoexplorer.repository.criteria.CantileverMeasure;
@@ -18,11 +23,11 @@ import com.alejandro.mtoexplorer.repository.criteria.DisconnectorField;
 import com.alejandro.mtoexplorer.repository.criteria.InsulatorField;
 import com.alejandro.mtoexplorer.repository.criteria.ProfileField;
 import com.alejandro.mtoexplorer.repository.criteria.ProfileMeasure;
-import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
 import com.alejandro.mtoexplorer.repository.projection.ValueCount;
 import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
 import com.alejandro.mtoexplorer.service.model.Breakdown;
+import com.alejandro.mtoexplorer.service.model.LovFamily;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -32,6 +37,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -186,25 +192,59 @@ class QueryToolsTest {
 
     // --- Catálogo -------------------------------------------------------------------------------
 
+    /** El uso se cuenta en los datos, celdas con dos códigos incluidas; la columna EPS del catálogo no lo dice. */
     @Test
-    void aCodeIsLookedUpInTheCatalog() {
+    void aCodeIsLookedUpWithWhereItIsUsed() {
         CodeMatches found = catalog.lookupCode(" heb-200 ");
-        assertEquals(1, found.exact().size());
-        CodeFacts pole = found.exact().getFirst();
-        assertEquals("PoleType", pole.family());
-        assertEquals("Poste HEB 200", pole.descriptionEs());
+        assertEquals(List.of(new CodeFacts("POLE_TYPE", "HEB-200", "Poste HEB 200 / Pole HEB 200", 1234, List.of(
+                new UseFacts("perfiles", "POLE_TYPE", 5, List.of(new ValueCount("EP1", 4), new ValueCount("EP2", 1)))))),
+                found.exact());
+        // El que se busca no se repite entre los que lo contienen.
+        assertEquals(0, found.othersTotal());
+        assertTrue(found.others().isEmpty());
 
-        CodeMatches byWord = catalog.lookupCode("poste");
-        assertTrue(byWord.exact().isEmpty());
-        assertEquals("HEB-200", byWord.containing().getFirst().code());
-
-        assertEquals(0, catalog.lookupCode("NO-EXISTE").containingTotal());
+        assertEquals(2, catalog.lookupCode("S/A").exact().getFirst().uses().getFirst().total());
     }
 
     @Test
-    void theCatalogFamiliesAreListed() {
-        assertEquals(List.of("PoleType", "Sectioning"),
-                catalog.codeFamilies().stream().map(LovFamilyCount::entity).sorted().toList());
+    void aWordIsLookedUpToo() {
+        CodeMatches byWord = catalog.lookupCode("poste");
+        assertTrue(byWord.exact().isEmpty());
+        assertEquals(1, byWord.othersTotal());
+        assertEquals("HEB-200", byWord.others().getFirst().code());
+
+        assertEquals(0, catalog.lookupCode("NO-EXISTE").othersTotal());
+    }
+
+    @Test
+    void theCodesOfAFamilyAreListed() {
+        CodeList sectioningCodes = catalog.listCodes(LovFamily.SECTIONING, null);
+        assertEquals(2, sectioningCodes.total());
+        assertEquals(new CodeRow("SECTIONING", "A/S", "Overlap Anchorage"), sectioningCodes.first().getFirst());
+        assertEquals(1, catalog.listCodes(LovFamily.SECTIONING, "s/a").total());
+        assertEquals(0, catalog.listCodes(LovFamily.PORTAL, null).total());
+
+        assertEquals(List.of(new FamilyFacts("POLE_TYPE", 1), new FamilyFacts("SECTIONING", 2)), catalog.codeFamilies());
+    }
+
+    /** Sin esto, el modelo se inventa qué significa. */
+    @Test
+    void aCodeWithoutADescriptionSaysSo() {
+        Lov lov = new Lov();
+        lov.entity = "Sectioning";
+        lov.code = "AnMP";
+        assertEquals("(el catálogo no explica este código)", CodeRow.of(lov).description());
+        lov.descriptionEn = "Mid Point";
+        assertEquals("Mid Point", CodeRow.of(lov).description());
+    }
+
+    /** Las familias son las del maestro real: una que falte se queda sin decir dónde se usa. */
+    @ParameterizedTest
+    @EnumSource
+    void everyFamilyKnowsWhereItsCodesGo(LovFamily family) {
+        assertFalse(family.usedIn().isEmpty());
+        assertEquals(family, LovFamily.of(family.entity()).orElseThrow());
+        assertEquals(family.entity().toLowerCase(Locale.ROOT), family.name().replace("_", "").toLowerCase(Locale.ROOT));
     }
 
     // --- Lo que no se puede contestar se dice ---------------------------------------------------

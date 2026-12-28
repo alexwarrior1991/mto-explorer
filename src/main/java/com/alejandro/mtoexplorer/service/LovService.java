@@ -5,7 +5,6 @@ import com.alejandro.mtoexplorer.repository.LovRepository;
 import com.alejandro.mtoexplorer.repository.criteria.LovSearch;
 import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
 import com.alejandro.mtoexplorer.service.cache.CacheNames;
-import com.alejandro.mtoexplorer.service.model.CodeLookup;
 import com.alejandro.mtoexplorer.service.model.Page;
 import io.quarkus.cache.CacheResult;
 import io.quarkus.hibernate.reactive.panache.PanacheQuery;
@@ -37,16 +36,5 @@ public class LovService {
     @WithSession
     public Uni<List<LovFamilyCount>> families() {
         return lovs.countPerFamily();
-    }
-
-    /**
-     * Qué es un código. Los que son exactamente {@code text} van aparte: "MP" está dentro de decenas de
-     * códigos, y entre los que lo contienen, el buscado podría no salir en la primera página.
-     */
-    @WithSession
-    public Uni<CodeLookup> lookup(String text, int size) {
-        return lovs.findByCode(text)
-                .chain(exact -> search(new LovSearch(null, text), 0, size)
-                        .map(containing -> new CodeLookup(exact, containing)));
     }
 }

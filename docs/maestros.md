@@ -32,6 +32,12 @@ Convenciones de todas las hojas:
 | `USOS_EN_TRACKS` | entero | `583` |
 | `REVISAR` | SI/NO | |
 
+⚠️ **`EPS` no es dónde se usa el código**: son los paquetes en los que aparece, también en sus leyendas.
+`EMT-2T` lista 11 y solo hay ménsulas de ese tipo en 7. El uso real se cuenta en `profile-master.xlsx`.
+
+⚠️ **189 de los 765 códigos no tienen descripción** en ningún idioma (40 de los 55 de `Sectioning`), y 28
+códigos están en más de una familia: `MP` es de `Anchorage` y de `Sectioning`.
+
 ### `NO_RECONOCIDO`
 Lo que el generador no supo mapear. Está en los **dos** maestros, con las mismas columnas.
 

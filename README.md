@@ -112,8 +112,9 @@ Por capas: cada una solo conoce la de debajo.
                   AssistantService (conversaciones, y fallos → AssistantUnavailableException,
                   AssistantBusyException o AssistantPausedException). Se usa desde api/
   ai/team/        el equipo de agentes (fase 9, en curso): TeamService, la entrada, y los
-                  especialistas: ProfileSpecialist (perfiles y ménsulas) y SectioningSpecialist
-                  (seccionadores y aisladores). Aún no hay endpoint
+                  especialistas: ProfileSpecialist (perfiles y ménsulas), SectioningSpecialist
+                  (seccionadores y aisladores) y CatalogSpecialist (qué significa un código
+                  y dónde se usa). Aún no hay endpoint
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -244,7 +245,7 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
 - En el mismo paquete, pero **no** para este asistente, están las de la fase 9 (en curso):
   `ProfileQueryTools` y `CantileverQueryTools` (contar por un campo, buscar por un valor, buscar por una
-  medida), `SectioningQueryTools` (contar y listar, con el poste de cada seccionador) y `CatalogTools` (qué significa un código). El campo es
+  medida), `SectioningQueryTools` (contar y listar, con el poste de cada seccionador) y `CatalogTools` (qué significa un código y dónde se usa). El campo es
   siempre un enum (`repository/criteria/ProfileField`…): el modelo elige una constante, nunca escribe
   HQL. Un paquete o una vía que no existe es un error, no un 0.
 - Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice

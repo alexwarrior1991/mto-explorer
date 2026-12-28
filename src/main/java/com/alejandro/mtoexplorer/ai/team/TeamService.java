@@ -5,7 +5,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 /**
  * La entrada al equipo de agentes. De momento hay que saber a qué especialista se pregunta; el
- * coordinador, que lo decide leyendo la pregunta, sustituirá a los dos métodos.
+ * coordinador, que lo decide leyendo la pregunta, sustituirá a los tres métodos.
  *
  * <p>Que esta clase inyecte a los agentes no es un detalle. Al compilar, Quarkus comprueba que alguien da valor
  * a cada parámetro de un agente: otro agente con ese {@code outputKey}, o quien lo tenga inyectado y lo
@@ -22,10 +22,12 @@ public class TeamService {
 
     private final ProfileSpecialist profiles;
     private final SectioningSpecialist sectioning;
+    private final CatalogSpecialist catalog;
 
-    TeamService(ProfileSpecialist profiles, SectioningSpecialist sectioning) {
+    TeamService(ProfileSpecialist profiles, SectioningSpecialist sectioning, CatalogSpecialist catalog) {
         this.profiles = profiles;
         this.sectioning = sectioning;
+        this.catalog = catalog;
     }
 
     public String askProfiles(String task) {
@@ -34,5 +36,9 @@ public class TeamService {
 
     public String askSectioning(String task) {
         return sectioning.investigate(task);
+    }
+
+    public String askCatalog(String task) {
+        return catalog.investigate(task);
     }
 }

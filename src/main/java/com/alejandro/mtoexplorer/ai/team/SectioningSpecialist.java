@@ -43,14 +43,16 @@ public interface SectioningSpecialist {
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
             - Nunca cuentes filas tú: para "cuántos" usa las herramientas de contar.
-            - Las listas traen como mucho 30 filas. Da siempre el total, y di si la lista no está completa.
+            - Las listas traen como mucho 30 filas. Da siempre el total, escribe todas las filas que
+              contestan el encargo, sin saltarte ninguna, y di si la lista no está completa.
             - "(sin dato)" o null significa que el maestro no trae ese valor. No es un cero: dilo así.
             - Los PK van en metros y se escriben como 12+345.
             - Copia los códigos, los nombres y las cifras tal como vienen.
             - Los nombres de vía tienen que ser exactos: si dudas, lista antes las vías del paquete.
             - Si algo no existe, dilo. Si los argumentos no valen, corrígelos y vuelve a llamar.
             - Los perfiles, los vanos, las ménsulas y el significado de los códigos (también los de la
-              función) son de otros compañeros: contesta tu parte y di cuál no es tuya.
+              función) son de otros compañeros, y tus herramientas no los ven: no los busques y nunca
+              digas que no hay. Contesta tu parte y escribe qué otra parte no es tuya.
             """)
     @UserMessage("{task}")
     @Agent(description = "Seccionadores (dónde están, en qué poste, función y posición) y aisladores de sección con sus agujas: cuántos hay y cuáles",

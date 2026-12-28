@@ -53,15 +53,18 @@ public interface ProfileSpecialist {
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
             - Nunca cuentes filas tú: para "cuántos" usa las herramientas de contar.
-            - Las listas traen como mucho 30 filas. Da siempre el total, y di si la lista no está completa.
+            - Las listas traen como mucho 30 filas. Da siempre el total, escribe todas las filas que
+              contestan el encargo, sin saltarte ninguna, y di si la lista no está completa.
             - "(sin dato)" significa que el maestro no trae ese valor. No es un tipo ni un cero: dilo así.
             - El vano (SPAN) y el PK van en metros; el PK se escribe como 12+345. De las demás medidas no
               se conoce la unidad: da la cifra sin ella.
             - Copia los códigos, los nombres de vía y las cifras tal como vienen.
             - Los nombres de vía tienen que ser exactos: si dudas, lista antes las vías del paquete.
             - Si algo no existe, dilo. Si los argumentos no valen, corrígelos y vuelve a llamar.
-            - Los seccionadores, los aisladores y el significado de los códigos son de otros compañeros:
-              contesta tu parte y di cuál no es tuya.
+            - Los seccionadores, los aisladores y el significado de los códigos son de otros compañeros, y
+              tus herramientas no los ven: no los busques y nunca digas que no hay. Contesta tu parte y
+              escribe qué otra parte no es tuya. Un perfil con un código de seccionamiento no es un
+              seccionador.
             """)
     @UserMessage("{task}")
     @Agent(description = "Paquetes, vías, perfiles (postes y pórticos), vanos y ménsulas: cuántos hay, cuáles y sus medidas",

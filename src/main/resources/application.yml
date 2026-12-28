@@ -239,6 +239,10 @@ quarkus:
         retry:
           delay: 0
           jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.CatalogSpecialist$$QuarkusAgentImpl/investigate":
+        retry:
+          delay: 0
+          jitter: 0
 
 # --- Producción ------------------------------------------------------------------
 "%prod":

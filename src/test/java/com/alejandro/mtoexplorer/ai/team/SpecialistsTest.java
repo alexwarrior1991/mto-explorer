@@ -40,20 +40,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpecialistsTest {
 
     enum Who {
-        PROFILES("countProfiles", "POLE_TYPE", List.of("cantileversByMeasure", "cantileversWith", "countCantilevers",
+        PROFILES("countProfiles", "by", "POLE_TYPE", List.of("cantileversByMeasure", "cantileversWith", "countCantilevers",
                 "countProfiles", "executionPackages", "profile", "profiles", "profilesByMeasure", "profilesWith",
                 "quality", "tracks")),
-        SECTIONING("countDisconnectors", "STATION", List.of("countDisconnectors", "countSectionInsulators",
-                "executionPackages", "listDisconnectors", "listSectionInsulators", "quality", "tracks"));
+        SECTIONING("countDisconnectors", "by", "STATION", List.of("countDisconnectors", "countSectionInsulators",
+                "executionPackages", "listDisconnectors", "listSectionInsulators", "quality", "tracks")),
+        CATALOG("listCodes", "family", "POLE_TYPE", List.of("codeFamilies", "listCodes", "lookupCode"));
 
-        final String countTool;
-        final String field;
+        /** Una de sus herramientas, con un parámetro obligatorio que es un enum y un valor que vale. */
+        final String tool;
+        final String parameter;
+        final String value;
         final List<String> tools;
 
-        Who(String countTool, String field, List<String> tools) {
-            this.countTool = countTool;
-            this.field = field;
+        Who(String tool, String parameter, String value, List<String> tools) {
+            this.tool = tool;
+            this.parameter = parameter;
+            this.value = value;
             this.tools = tools;
+        }
+
+        String arguments(String value) {
+            return "{\"%s\": \"%s\"}".formatted(parameter, value);
         }
     }
 
@@ -62,6 +70,9 @@ class SpecialistsTest {
 
     @Inject
     SectioningSpecialist sectioning;
+
+    @Inject
+    CatalogSpecialist catalog;
 
     @Inject
     ScriptedChatModel model;
@@ -75,6 +86,7 @@ class SpecialistsTest {
         return switch (who) {
             case PROFILES -> profiles.investigate(task);
             case SECTIONING -> sectioning.investigate(task);
+            case CATALOG -> catalog.investigate(task);
         };
     }
 
@@ -119,11 +131,21 @@ class SpecialistsTest {
         assertTrue(list.at("/first/1/pole").isNull());
     }
 
+    @Test
+    void aCodeComesWithItsMeaningAndItsUse() throws Exception {
+        model.callTool("lookupCode", "{\"text\": \"heb-200\"}").answer(ScriptedChatModel::lastMessageText);
+
+        JsonNode found = new ObjectMapper().readTree(ask(Who.CATALOG, "Qué es HEB-200 y dónde se usa"));
+
+        assertEquals("Poste HEB 200 / Pole HEB 200", found.at("/exact/0/description").asText());
+        assertEquals(5, found.at("/exact/0/uses/0/total").asInt());
+    }
+
     /** Sin memoria: la segunda pregunta no arrastra la primera, que puede ser de otro usuario. */
     @ParameterizedTest
     @EnumSource
     void itRemembersNothingBetweenTasks(Who who) {
-        model.callTool("executionPackages", "{}").answer(request -> "uno").answer(request -> "dos");
+        model.callTool(who.tool, who.arguments(who.value)).answer(request -> "uno").answer(request -> "dos");
 
         ask(who, "primera");
         ask(who, "segunda");
@@ -135,21 +157,21 @@ class SpecialistsTest {
 
     // --- El modelo se equivoca: recibe por qué y puede corregirse ---------------------------------
 
-    /** Un campo que no está en el enum, en minúsculas, o un opcional vacío: ni se ejecuta. */
+    /** Un valor que no está en el enum, en minúsculas o vacío: ni se ejecuta. */
     @ParameterizedTest
     @EnumSource
     void wrongArgumentsCanBeCorrected(Who who) {
-        String good = "{\"by\": \"%s\"}".formatted(who.field);
-        for (String wrong : List.of("{\"by\": \"poste\"}", good.toLowerCase(Locale.ROOT),
-                "{\"by\": \"EP\", \"where\": \"\"}")) {
+        String good = who.arguments(who.value);
+        for (String wrong : List.of(who.arguments("poste"), who.arguments(who.value.toLowerCase(Locale.ROOT)),
+                who.arguments(""))) {
             model.reset();
-            model.callTool(who.countTool, wrong).callTool(who.countTool, good)
+            model.callTool(who.tool, wrong).callTool(who.tool, good)
                     .answer(ScriptedChatModel::lastMessageText);
 
             String answer = ask(who, "Cuántos hay de cada");
 
             String complaint = ScriptedChatModel.lastMessageText(model.requests().get(1));
-            assertTrue(complaint.startsWith("Los argumentos de " + who.countTool + " no valen: " + wrong), complaint);
+            assertTrue(complaint.startsWith("Los argumentos de " + who.tool + " no valen: " + wrong), complaint);
             assertTrue(answer.contains("\"total\""), answer);
         }
     }
@@ -157,7 +179,8 @@ class SpecialistsTest {
     @ParameterizedTest
     @CsvSource({"PROFILES, countProfiles", "PROFILES, countCantilevers", "PROFILES, profilesWith",
             "PROFILES, cantileversWith", "PROFILES, profilesByMeasure", "PROFILES, cantileversByMeasure",
-            "SECTIONING, countDisconnectors", "SECTIONING, countSectionInsulators"})
+            "SECTIONING, countDisconnectors", "SECTIONING, countSectionInsulators",
+            "CATALOG, listCodes", "CATALOG, lookupCode"})
     void aMissingRequiredArgumentIsSaid(Who who, String tool) {
         model.callTool(tool, "{\"ep\": \"EP1\"}").answer(ScriptedChatModel::lastMessageText);
 
@@ -168,7 +191,7 @@ class SpecialistsTest {
 
     /** Tampoco una herramienta de otro especialista: para él, no existe. */
     @ParameterizedTest
-    @CsvSource({"PROFILES, listDisconnectors", "SECTIONING, countProfiles", "SECTIONING, countPoles"})
+    @CsvSource({"PROFILES, listDisconnectors", "SECTIONING, countProfiles", "CATALOG, countPoles"})
     void aToolItDoesNotHaveIsNotTheEnd(Who who, String tool) {
         model.callTool(tool, "{\"ep\": \"EP1\"}").answer(ScriptedChatModel::lastMessageText);
 
@@ -177,10 +200,11 @@ class SpecialistsTest {
         assertTrue(answer.startsWith("No existe la herramienta " + tool + "."), answer);
     }
 
+    /** El catálogo no pregunta por paquetes: no le toca. */
     @ParameterizedTest
-    @EnumSource
+    @EnumSource(names = {"PROFILES", "SECTIONING"})
     void whatDoesNotExistIsSaid(Who who) {
-        model.callTool(who.countTool, "{\"by\": \"EP\", \"ep\": \"EP99\"}").answer(ScriptedChatModel::lastMessageText);
+        model.callTool(who.tool, "{\"by\": \"EP\", \"ep\": \"EP99\"}").answer(ScriptedChatModel::lastMessageText);
 
         assertEquals("No existe el paquete EP99", ask(who, "Cuántos hay en EP99"));
     }
