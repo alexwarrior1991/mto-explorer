@@ -2,6 +2,7 @@ package com.alejandro.mtoexplorer.ai.tools;
 
 import com.alejandro.mtoexplorer.entity.Track;
 import com.alejandro.mtoexplorer.kp.Kp;
+import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
 
@@ -25,6 +26,17 @@ final class ToolSupport {
     /** Un parámetro opcional que el modelo no quiere usar puede llegar como null o como "". */
     static String blankToNull(String text) {
         return text == null || text.isBlank() ? null : text.strip();
+    }
+
+    /**
+     * Un parámetro obligatorio. La descripción de la herramienta ya dice que lo es, pero nadie obliga al
+     * modelo: si lo olvida llega null.
+     */
+    static <T> T required(String name, T value) {
+        if (value == null) {
+            throw new InvalidSearchException("Falta el parámetro obligatorio " + name);
+        }
+        return value;
     }
 
     static Double kp(String text) {

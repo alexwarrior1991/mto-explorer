@@ -18,6 +18,7 @@ import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.MAX_ROWS;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.code;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 
 /**
  * Preguntas abiertas sobre perfiles, para el especialista en perfiles: cuántos hay de cada tipo, cuáles
@@ -39,6 +40,7 @@ public class ProfileQueryTools {
             @P(value = "nombre exacto de la vía", required = false) String track,
             @P(value = "para contar solo los que tienen un valor: en qué campo", required = false) ProfileField where,
             @P(value = "el código o valor completo que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
+        required("by", by);
         FieldSearch<ProfileField> search = search(ep, track, where, value);
         return CountFacts.of(await(() -> queries.countProfiles(by, search)));
     }
@@ -50,6 +52,7 @@ public class ProfileQueryTools {
             @P("el código o valor completo que tiene ese campo; (sin dato) para los que no lo tienen") String value,
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "nombre exacto de la vía", required = false) String track) {
+        required("where", where);
         FieldSearch<ProfileField> search = search(ep, track, where, value);
         return ProfileMatches.of(await(() -> queries.profilesWith(search, 0, MAX_ROWS)));
     }
@@ -63,7 +66,7 @@ public class ProfileQueryTools {
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "nombre exacto de la vía", required = false) String track) {
         MeasureSearch<ProfileMeasure> search = new MeasureSearch<>(blankToNull(code(ep)),
-                blankToNull(track), measure, greaterThan, lessThan);
+                blankToNull(track), required("measure", measure), greaterThan, lessThan);
         return MeasureFacts.of(await(() -> queries.profilesByMeasure(search, MAX_ROWS)),
                 row -> MeasuredProfile.of(row, measure));
     }

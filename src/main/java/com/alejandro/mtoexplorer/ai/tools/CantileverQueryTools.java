@@ -19,6 +19,7 @@ import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.MAX_ROWS;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.code;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 
 /**
  * Preguntas abiertas sobre ménsulas, para el especialista en perfiles. Son las mismas tres de
@@ -40,6 +41,7 @@ public class CantileverQueryTools {
             @P(value = "nombre exacto de la vía", required = false) String track,
             @P(value = "para contar solo las que tienen un valor: en qué campo", required = false) CantileverField where,
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para las que no lo tienen", required = false) String value) {
+        required("by", by);
         FieldSearch<CantileverField> search = search(ep, track, where, value);
         return CountFacts.of(await(() -> queries.countCantilevers(by, search)));
     }
@@ -51,6 +53,7 @@ public class CantileverQueryTools {
             @P("el valor exacto que tiene ese campo; (sin dato) para las que no lo tienen") String value,
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "nombre exacto de la vía", required = false) String track) {
+        required("where", where);
         FieldSearch<CantileverField> search = search(ep, track, where, value);
         return CantileverMatches.of(await(() -> queries.cantileversWith(search, 0, MAX_ROWS)));
     }
@@ -64,7 +67,7 @@ public class CantileverQueryTools {
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "nombre exacto de la vía", required = false) String track) {
         MeasureSearch<CantileverMeasure> search = new MeasureSearch<>(blankToNull(code(ep)),
-                blankToNull(track), measure, greaterThan, lessThan);
+                blankToNull(track), required("measure", measure), greaterThan, lessThan);
         return MeasureFacts.of(await(() -> queries.cantileversByMeasure(search, MAX_ROWS)),
                 row -> MeasuredCantilever.of(row, measure));
     }

@@ -230,6 +230,11 @@ quarkus:
         retry:
           delay: 0
           jitter: 0
+      # Un agente (fase 9): la clase generada es otra, $$QuarkusAgentImpl.
+      "com.alejandro.mtoexplorer.ai.team.ProfileSpecialist$$QuarkusAgentImpl/investigate":
+        retry:
+          delay: 0
+          jitter: 0
 
 # --- Producción ------------------------------------------------------------------
 "%prod":

@@ -54,6 +54,15 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   Las siete de `MasterAssistant` (`PackageTools`, `ProfileTools`, `SectioningTools`) no cambian: una
   herramienta nueva va en otra clase. Lo que se puede contar o filtrar es un enum que implementa
   `QueryField`, con su HQL escrito en él; el texto del modelo entra solo como parámetro.
+- **Agentes** (fase 9, en curso): `ai/team/`. Cada agente es una interfaz con `@Agent` y `@RegisterAiService`
+  **sin memoria** (`NoChatMemoryProviderSupplier`: por defecto la comparten todos los agentes y todas las
+  peticiones), con sus herramientas en `@ToolBox`. Un modelo se equivoca al llamarlas: cada agente lleva
+  `@HandleToolExecutionError`, `@HandleToolArgumentError` y `toolHallucinationStrategy`, los tres de
+  `ToolErrors` (sin los dos últimos, un valor fuera de un enum o una herramienta inventada tira la pregunta).
+  Un parámetro obligatorio de una herramienta se comprueba con `ToolSupport.required`. Llevan `@Retry`; el
+  `@Bulkhead` y el `@CircuitBreaker` van a la entrada del equipo. La clave de Fault Tolerance es
+  `"…ProfileSpecialist$$QuarkusAgentImpl/investigate"`. Un agente solo compila si otro agente da valor a sus
+  parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

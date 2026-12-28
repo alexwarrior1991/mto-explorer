@@ -12,6 +12,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.code;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 
 /**
  * Recuentos del seccionamiento, para el especialista en seccionamiento. Las listas ya las da
@@ -33,6 +34,7 @@ public class SectioningQueryTools {
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "para contar solo los que tienen un valor: en qué campo", required = false) DisconnectorField where,
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
+        required("by", by);
         FieldSearch<DisconnectorField> search = search(ep, where, value);
         return CountFacts.of(await(() -> sectioning.countDisconnectors(by, search)));
     }
@@ -43,6 +45,7 @@ public class SectioningQueryTools {
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
             @P(value = "para contar solo los que tienen un valor: en qué campo", required = false) InsulatorField where,
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
+        required("by", by);
         FieldSearch<InsulatorField> search = search(ep, where, value);
         return CountFacts.of(await(() -> sectioning.countSectionInsulators(by, search)));
     }

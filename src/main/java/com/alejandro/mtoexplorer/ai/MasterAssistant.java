@@ -3,8 +3,7 @@ package com.alejandro.mtoexplorer.ai;
 import com.alejandro.mtoexplorer.ai.tools.PackageTools;
 import com.alejandro.mtoexplorer.ai.tools.ProfileTools;
 import com.alejandro.mtoexplorer.ai.tools.SectioningTools;
-import com.alejandro.mtoexplorer.kp.InvalidKpException;
-import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
+import com.alejandro.mtoexplorer.ai.tools.ToolErrors;
 import dev.langchain4j.exception.NonRetriableException;
 import dev.langchain4j.exception.RetriableException;
 import dev.langchain4j.service.MemoryId;
@@ -17,7 +16,6 @@ import org.eclipse.microprofile.faulttolerance.Bulkhead;
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException;
-import org.jboss.logging.Logger;
 
 import java.time.temporal.ChronoUnit;
 
@@ -111,22 +109,13 @@ public interface MasterAssistant {
      * Lo que recibe el modelo cuando una herramienta lanza una excepción. Sin este método, Quarkus le
      * manda el mensaje de cualquier excepción y la escribe en el log como ERROR, también un "no existe".
      *
-     * <ul>
-     *   <li>Lo que no existe o un PK mal escrito no es un fallo: es la respuesta. Su mensaje va al
-     *       modelo ("No existe el paquete EP99"), que se lo cuenta al usuario.
-     *   <li>Lo demás sí es un fallo: va al log con su traza, y el modelo recibe un texto genérico, sin
-     *       el mensaje (puede llevar SQL o nombres internos que no tiene que repetir).
-     * </ul>
+     * <p>Qué mensaje va al modelo y cuál solo al log: {@link ToolErrors#failed}.
      *
      * <p>{@code @HandleToolExecutionError} solo vale en un método estático de la interfaz que recibe el
      * {@code Throwable} (y opcionalmente el contexto) y devuelve el texto para el modelo.
      */
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {
-        if (error instanceof ResourceNotFoundException || error instanceof InvalidKpException) {
-            return error.getMessage();
-        }
-        Logger.getLogger(MasterAssistant.class).error("Una herramienta del asistente ha fallado", error);
-        return "La consulta ha fallado por un error interno. Dile al usuario que no se ha podido consultar.";
+        return ToolErrors.failed(error);
     }
 }
