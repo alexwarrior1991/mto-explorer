@@ -1,0 +1,256 @@
+package com.alejandro.mtoexplorer.ai.tools;
+
+import com.alejandro.mtoexplorer.ai.tools.CantileverQueryTools.CantileverMatch;
+import com.alejandro.mtoexplorer.ai.tools.CantileverQueryTools.MeasuredCantilever;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeFacts;
+import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeMatches;
+import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.MeasuredProfile;
+import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.ProfileMatches;
+import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
+import com.alejandro.mtoexplorer.repository.criteria.CantileverField;
+import com.alejandro.mtoexplorer.repository.criteria.CantileverMeasure;
+import com.alejandro.mtoexplorer.repository.criteria.DisconnectorField;
+import com.alejandro.mtoexplorer.repository.criteria.InsulatorField;
+import com.alejandro.mtoexplorer.repository.criteria.ProfileField;
+import com.alejandro.mtoexplorer.repository.criteria.ProfileMeasure;
+import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
+import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
+import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
+import com.alejandro.mtoexplorer.service.model.Breakdown;
+import io.quarkus.test.common.WithTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Las herramientas de la fase 9 (contar, medir y consultar el catálogo), sin modelo. */
+@QuarkusTest
+@WithTestResource(MasterFixturesResource.class)
+class QueryToolsTest {
+
+    @Inject
+    ProfileQueryTools profiles;
+
+    @Inject
+    CantileverQueryTools cantilevers;
+
+    @Inject
+    SectioningQueryTools sectioning;
+
+    @Inject
+    CatalogTools catalog;
+
+    // --- Perfiles -------------------------------------------------------------------------------
+
+    @Test
+    void profilesWithoutAPoleTypeAreCountedToo() {
+        CountFacts count = profiles.countProfiles(ProfileField.POLE_TYPE, "ep1", null, null, null);
+
+        assertEquals(5, count.total());
+        assertEquals(List.of(new ValueCount("HEB-200", 4), new ValueCount("(sin dato)", 1)), count.values());
+        assertEquals(0, count.valuesNotShown());
+    }
+
+    @Test
+    void countingByEpComparesTheExecutionPackages() {
+        assertEquals(List.of(new ValueCount("EP1", 4), new ValueCount("EP2", 1)),
+                profiles.countProfiles(ProfileField.EP, null, null, ProfileField.POLE_TYPE, "heb-200").values());
+        // Como lo mandan algunos modelos: los opcionales que no usan, vacíos.
+        assertEquals(6, profiles.countProfiles(ProfileField.EP, "", "", null, "").total());
+    }
+
+    @Test
+    void profilesAreFoundByAValueOrByItsAbsence() {
+        ProfileMatches byId = profiles.profilesWith(ProfileField.PROFILE_ID, "1-1.02", "EP1", null);
+        assertEquals(2, byId.total());
+        assertEquals(List.of(2, 3), byId.first().stream().map(p -> p.order()).toList());
+
+        ProfileMatches withoutPole = profiles.profilesWith(ProfileField.POLE_TYPE, "(sin dato)", "EP1", "TRACK 1");
+        assertEquals(1, withoutPole.total());
+        assertEquals("12+110", withoutPole.first().getFirst().kp());
+        assertNull(withoutPole.first().getFirst().poleType());
+    }
+
+    /** Una celda "S/A|A/S" es de los dos códigos; "A" no está en "A/S", que es otro código. */
+    @Test
+    void aProfileWithTwoCodesCountsInBoth() {
+        CountFacts count = profiles.countProfiles(ProfileField.SECTIONING, "EP1", null, null, null);
+        assertEquals(5, count.total());
+        assertEquals(List.of(new ValueCount("(sin dato)", 2), new ValueCount("A/S", 2), new ValueCount("S/A", 2)),
+                count.values());
+
+        assertEquals(List.of(3, 4), profiles.profilesWith(ProfileField.SECTIONING, "s/a", "EP1", null)
+                .first().stream().map(p -> p.order()).toList());
+        assertEquals(1, profiles.profilesWith(ProfileField.SECTIONING, "S/A|A/S", "EP1", null).total());
+        assertEquals(0, profiles.profilesWith(ProfileField.SECTIONING, "A", "EP1", null).total());
+    }
+
+    @Test
+    void aSpanLimitIsNotIncluded() {
+        MeasureFacts<MeasuredProfile> spans = profiles.profilesByMeasure(ProfileMeasure.SPAN, 54.4, null, "EP1", null);
+        assertEquals(5, spans.count());
+        assertEquals(54.5, spans.max());
+        assertEquals(54.5, spans.average());
+        assertEquals(new MeasuredProfile("EP1", "TRACK 1", 1, "1-1.01", "12+000", 54.5), spans.first().getFirst());
+
+        MeasureFacts<MeasuredProfile> none = profiles.profilesByMeasure(ProfileMeasure.SPAN, 54.5, null, "EP1", null);
+        assertEquals(0, none.count());
+        assertNull(none.max());
+        assertTrue(none.first().isEmpty());
+    }
+
+    // --- Ménsulas -------------------------------------------------------------------------------
+
+    @Test
+    void cantileversAreCountedAndFoundByType() {
+        assertEquals(List.of(new ValueCount("EP1", 1)),
+                cantilevers.countCantilevers(CantileverField.EP, null, null, CantileverField.TYPE, "EMT-2T").values());
+        assertEquals(List.of(new CantileverMatch("EP1", "TRACK 1", 1, "1-1.01", "12+000", 1, "EMT-2T")),
+                cantilevers.cantileversWith(CantileverField.TYPE, "EMT-2T", "EP1", null).first());
+    }
+
+    /** Con solo "menos de", lo que interesa son los más pequeños: van primero. */
+    @Test
+    void lessThanShowsTheSmallestFirst() {
+        MeasureFacts<MeasuredCantilever> all =
+                cantilevers.cantileversByMeasure(CantileverMeasure.STAGGER, null, null, "EP1", "TRACK 1");
+        assertEquals(35.0, all.first().getFirst().value());
+
+        MeasureFacts<MeasuredCantilever> negative =
+                cantilevers.cantileversByMeasure(CantileverMeasure.STAGGER, null, 35.0, "EP1", "TRACK 1");
+        assertEquals(-70.0, negative.min());
+        assertEquals(-70.0, negative.first().getFirst().value());
+        assertEquals("EMT-TT", negative.first().getFirst().type());
+    }
+
+    // --- Seccionamiento -------------------------------------------------------------------------
+
+    @Test
+    void disconnectorsWithoutAStationAreCountedToo() {
+        assertEquals(List.of(new ValueCount("AAA", 1), new ValueCount("SIN ESTACION", 1)),
+                sectioning.countDisconnectors(DisconnectorField.STATION, "EP1", null, null).values());
+        assertEquals(1, sectioning.countDisconnectors(DisconnectorField.FUNCTION, "EP1",
+                DisconnectorField.STATION, "SIN ESTACION").total());
+    }
+
+    @Test
+    void insulatorsAreCountedByInstallationType() {
+        assertEquals(2, sectioning.countSectionInsulators(InsulatorField.INSTALLATION_TYPE, "EP1", null, null).total());
+    }
+
+    // --- Catálogo -------------------------------------------------------------------------------
+
+    @Test
+    void aCodeIsLookedUpInTheCatalog() {
+        CodeMatches found = catalog.lookupCode(" heb-200 ");
+        assertEquals(1, found.exact().size());
+        CodeFacts pole = found.exact().getFirst();
+        assertEquals("PoleType", pole.family());
+        assertEquals("Poste HEB 200", pole.descriptionEs());
+
+        CodeMatches byWord = catalog.lookupCode("poste");
+        assertTrue(byWord.exact().isEmpty());
+        assertEquals("HEB-200", byWord.containing().getFirst().code());
+
+        assertEquals(0, catalog.lookupCode("NO-EXISTE").containingTotal());
+    }
+
+    @Test
+    void theCatalogFamiliesAreListed() {
+        assertEquals(List.of("PoleType", "Sectioning"),
+                catalog.codeFamilies().stream().map(LovFamilyCount::entity).sorted().toList());
+    }
+
+    // --- Lo que no se puede contestar se dice ---------------------------------------------------
+
+    /** Contar en un paquete que no existe daría 0, y "hay 0 postes" es una respuesta falsa. */
+    @Test
+    void aPlaceThatDoesNotExistIsAnErrorNotAZero() {
+        ResourceNotFoundException noEp = assertThrows(ResourceNotFoundException.class,
+                () -> profiles.countProfiles(ProfileField.POLE_TYPE, "EP99", null, null, null));
+        assertEquals("No existe el paquete EP99", noEp.getMessage());
+
+        ResourceNotFoundException noTrack = assertThrows(ResourceNotFoundException.class,
+                () -> cantilevers.cantileversByMeasure(CantileverMeasure.STAGGER, null, null, "EP1", "TRACK 9"));
+        assertEquals("No existe la vía EP1 / TRACK 9", noTrack.getMessage());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> profiles.profilesWith(ProfileField.POLE_TYPE, "HEB-200", null, "TRACK 9"));
+        assertThrows(ResourceNotFoundException.class,
+                () -> sectioning.countDisconnectors(DisconnectorField.STATION, "EP99", null, null));
+    }
+
+    /** Sin esto, "cuántos HEB-200" con el campo olvidado contaría todos los perfiles. */
+    @Test
+    void aFilterNeedsItsFieldAndItsValue() {
+        assertThrows(InvalidSearchException.class,
+                () -> profiles.countProfiles(ProfileField.EP, null, null, null, "HEB-200"));
+        assertThrows(InvalidSearchException.class,
+                () -> profiles.countProfiles(ProfileField.EP, null, null, ProfileField.POLE_TYPE, " "));
+        assertThrows(InvalidSearchException.class, () -> catalog.lookupCode(" "));
+    }
+
+    @Test
+    void theValueIsAParameterNotHql() {
+        assertEquals(0, profiles.profilesWith(ProfileField.POLE_TYPE, "x') or ('1' = '1", "EP1", null).total());
+    }
+
+    // --- Todos los campos, contra la base de datos ------------------------------------------------
+
+    /** El HQL de cada constante es texto: el compilador no lo comprueba. */
+    @ParameterizedTest
+    @EnumSource
+    void everyProfileFieldWorks(ProfileField field) {
+        assertEquals(6, profiles.countProfiles(field, null, null, null, null).total());
+        profiles.profilesWith(field, "(sin dato)", "EP1", "TRACK 1");
+        profiles.countProfiles(ProfileField.EP, null, null, field, "x");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void everyCantileverFieldWorks(CantileverField field) {
+        assertFalse(cantilevers.countCantilevers(field, null, null, null, null).values().isEmpty());
+        cantilevers.cantileversWith(field, "x", null, null);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void everyDisconnectorFieldWorks(DisconnectorField field) {
+        assertEquals(2, sectioning.countDisconnectors(field, "EP1", null, null).total());
+        sectioning.countDisconnectors(DisconnectorField.EP, null, field, "SI");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void everyInsulatorFieldWorks(InsulatorField field) {
+        assertEquals(2, sectioning.countSectionInsulators(field, "EP1", null, null).total());
+        sectioning.countSectionInsulators(InsulatorField.EP, null, field, "x");
+    }
+
+    @Test
+    void everyMeasureWorks() {
+        Arrays.stream(ProfileMeasure.values()).forEach(m -> profiles.profilesByMeasure(m, 0.0, 9999.0, null, null));
+        Arrays.stream(CantileverMeasure.values()).forEach(m -> cantilevers.cantileversByMeasure(m, null, null, null, null));
+    }
+
+    @Test
+    void onlyTheMostUsedValuesReachTheModelButAllAreCounted() {
+        CountFacts facts = CountFacts.of(Breakdown.of(
+                IntStream.range(0, 40).mapToObj(i -> new ValueCount("V" + i, 2)).toList()));
+        assertEquals(80, facts.total());
+        assertEquals(30, facts.values().size());
+        assertEquals(10, facts.valuesNotShown());
+    }
+}

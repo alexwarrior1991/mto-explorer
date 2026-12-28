@@ -454,7 +454,7 @@ Anthropic. Antes, comprueba que puedes mandar esos datos fuera ([fase-5.md](fase
 7. Otro modelo: `MTO_CLAUDE_MODEL=claude-sonnet-5-5`. Volver a Ollama: quita `MTO_AI_PROVIDER` y
    reinicia.
 
-**Tests de la fase:** `MasterToolsTest`, `AssistantApiTest`, `MasterAssistantTest`,
+**Tests de la fase:** `MasterToolsTest`, `QueryToolsTest`, `AssistantApiTest`, `MasterAssistantTest`,
 `AssistantServiceTest`, `AssistantWithClaudeTest`. Ninguno necesita Ollama ni una clave de Anthropic:
 `ScriptedChatModel` hace de modelo.
 

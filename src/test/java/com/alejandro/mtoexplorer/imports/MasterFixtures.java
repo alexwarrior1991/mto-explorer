@@ -93,7 +93,7 @@ public final class MasterFixtures {
                     profile("EP1", "TRACK 1", "1-1.02", 12054.5, 2, null, "HEB-200", "SI", 8),
                     // PROFILE_ID repetido en la misma vía, como pasa en el maestro real.
                     profile("EP1", "TRACK 1", "1-1.02", 12110, 3, "S/A", null, "NO", 10),
-                    profile("EP1", "TRACK 1", "1-1.04", 13600, 4, null, "HEB-200", "NO", 12),
+                    profile("EP1", "TRACK 1", "1-1.04", 13600, 4, "S/A|A/S", "HEB-200", "NO", 12),
                     profile("EP1", "TRACK 2", "1-2.01", 12020, 1, null, "HEB-200", "NO", 6),
                     profile("EP2", "TRACK 1", "2-1.01", 500, 1, null, "HEB-200", "SI", 6));
             sheet(wb, "CANTILEVERS",

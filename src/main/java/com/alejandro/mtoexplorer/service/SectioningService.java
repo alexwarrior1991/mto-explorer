@@ -4,6 +4,10 @@ import com.alejandro.mtoexplorer.entity.Disconnector;
 import com.alejandro.mtoexplorer.entity.SectionInsulator;
 import com.alejandro.mtoexplorer.repository.DisconnectorRepository;
 import com.alejandro.mtoexplorer.repository.SectionInsulatorRepository;
+import com.alejandro.mtoexplorer.repository.criteria.DisconnectorField;
+import com.alejandro.mtoexplorer.repository.criteria.FieldSearch;
+import com.alejandro.mtoexplorer.repository.criteria.InsulatorField;
+import com.alejandro.mtoexplorer.service.model.Breakdown;
 import io.quarkus.hibernate.reactive.panache.common.WithSession;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -16,10 +20,12 @@ public class SectioningService {
 
     private final DisconnectorRepository disconnectors;
     private final SectionInsulatorRepository insulators;
+    private final SearchScope scope;
 
-    SectioningService(DisconnectorRepository disconnectors, SectionInsulatorRepository insulators) {
+    SectioningService(DisconnectorRepository disconnectors, SectionInsulatorRepository insulators, SearchScope scope) {
         this.disconnectors = disconnectors;
         this.insulators = insulators;
+        this.scope = scope;
     }
 
     /** {@code station} puede ser "SIN ESTACION", como en el maestro. */
@@ -32,5 +38,16 @@ public class SectioningService {
     @WithSession
     public Uni<List<SectionInsulator>> sectionInsulators(String ep, String station) {
         return insulators.search(ep, station);
+    }
+
+    /** Cuántos seccionadores hay de cada valor de {@code by}, en un paquete o en todos. */
+    @WithSession
+    public Uni<Breakdown> countDisconnectors(DisconnectorField by, FieldSearch<DisconnectorField> search) {
+        return scope.check(search).chain(() -> disconnectors.countBy(by, search)).map(Breakdown::of);
+    }
+
+    @WithSession
+    public Uni<Breakdown> countSectionInsulators(InsulatorField by, FieldSearch<InsulatorField> search) {
+        return scope.check(search).chain(() -> insulators.countBy(by, search)).map(Breakdown::of);
     }
 }

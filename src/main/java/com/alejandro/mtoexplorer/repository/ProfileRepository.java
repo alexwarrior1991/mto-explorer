@@ -1,8 +1,15 @@
 package com.alejandro.mtoexplorer.repository;
 
 import com.alejandro.mtoexplorer.entity.Profile;
+import com.alejandro.mtoexplorer.repository.criteria.FieldSearch;
+import com.alejandro.mtoexplorer.repository.criteria.MeasureSearch;
+import com.alejandro.mtoexplorer.repository.criteria.ProfileField;
+import com.alejandro.mtoexplorer.repository.criteria.ProfileMeasure;
 import com.alejandro.mtoexplorer.repository.criteria.ProfileSearch;
 import com.alejandro.mtoexplorer.repository.projection.EpCount;
+import com.alejandro.mtoexplorer.repository.projection.MeasureSummary;
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
+import com.alejandro.mtoexplorer.repository.support.FieldQueries;
 import com.alejandro.mtoexplorer.repository.support.QueryFilter;
 import io.quarkus.hibernate.reactive.panache.PanacheQuery;
 import io.quarkus.hibernate.reactive.panache.PanacheRepository;
@@ -13,6 +20,13 @@ import java.util.List;
 
 @ApplicationScoped
 public class ProfileRepository implements PanacheRepository<Profile> {
+
+    /** Los alias que usan {@link ProfileField} y {@link ProfileMeasure}. */
+    private static final String FROM =
+            "from Profile p join p.track t join t.executionPackage e";
+    /** Lo mismo con la vía y el paquete ya cargados, para leer las filas y no solo contarlas. */
+    private static final String FROM_FETCH = FROM.replace("join ", "join fetch ");
+    private static final String ORDER = "e.code, t.name, p.sortOrder";
 
     /** El perfil con su vía y su paquete ya cargados, o null si no existe. */
     public Uni<Profile> findByTrackAndOrder(String ep, String track, int sortOrder) {
@@ -61,5 +75,34 @@ public class ProfileRepository implements PanacheRepository<Profile> {
                             e.code, count(p), sum(case when p.toReview then 1 else 0 end))
                         from Profile p join p.track t join t.executionPackage e group by e.code""", EpCount.class)
                 .getResultList());
+    }
+
+    /** Cuántas filas hay de cada valor de un campo, tal como está escrito. */
+    public Uni<List<ValueCount>> countBy(ProfileField by, FieldSearch<ProfileField> search) {
+        return getSession().chain(session -> FieldQueries.countBy(session, FROM, by, search));
+    }
+
+    /** Los que tienen un valor en un campo, por paquete, vía y orden. */
+    public PanacheQuery<Profile> searchBy(FieldSearch<ProfileField> search) {
+        return query(FieldQueries.filter(search), ORDER);
+    }
+
+    public Uni<Long> count(FieldSearch<ProfileField> search) {
+        QueryFilter filter = FieldQueries.filter(search);
+        return count(FieldQueries.where(FROM, filter), filter.params());
+    }
+
+    /** Los que tienen una medida entre dos límites, por su valor ({@link MeasureSearch#smallestFirst}). */
+    public PanacheQuery<Profile> searchBy(MeasureSearch<ProfileMeasure> search) {
+        String direction = search.smallestFirst() ? " asc, " : " desc, ";
+        return query(FieldQueries.filter(search), search.measure().hql() + direction + ORDER);
+    }
+
+    public Uni<MeasureSummary> summarize(MeasureSearch<ProfileMeasure> search) {
+        return getSession().chain(session -> FieldQueries.summarize(session, FROM, search));
+    }
+
+    private PanacheQuery<Profile> query(QueryFilter filter, String order) {
+        return find(FieldQueries.where(FROM_FETCH, filter) + " order by " + order, filter.params());
     }
 }

@@ -1,6 +1,10 @@
 package com.alejandro.mtoexplorer.repository;
 
 import com.alejandro.mtoexplorer.entity.SectionInsulator;
+import com.alejandro.mtoexplorer.repository.criteria.FieldSearch;
+import com.alejandro.mtoexplorer.repository.criteria.InsulatorField;
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
+import com.alejandro.mtoexplorer.repository.support.FieldQueries;
 import com.alejandro.mtoexplorer.repository.support.QueryFilter;
 import io.quarkus.hibernate.reactive.panache.PanacheRepository;
 import io.smallrye.mutiny.Uni;
@@ -10,6 +14,13 @@ import java.util.List;
 
 @ApplicationScoped
 public class SectionInsulatorRepository implements PanacheRepository<SectionInsulator> {
+
+    /**
+     * Los alias que usa {@link InsulatorField}. {@code left join}: con un {@code join} a secas, los que no tienen
+     * estación o vía desaparecerían del recuento.
+     */
+    private static final String FROM = "from SectionInsulator i join i.station s join s.executionPackage e "
+            + "left join i.track t";
 
     /**
      * Los de un paquete, opcionalmente de una estación, con sus agujas: una sola consulta con
@@ -30,5 +41,10 @@ public class SectionInsulatorRepository implements PanacheRepository<SectionInsu
                 left join fetch w.track
                 where %s
                 order by s.name, i.kp, i.name""".formatted(filter.hql()), filter.params());
+    }
+
+    /** Cuántas filas hay de cada valor de un campo, tal como está escrito. */
+    public Uni<List<ValueCount>> countBy(InsulatorField by, FieldSearch<InsulatorField> search) {
+        return getSession().chain(session -> FieldQueries.countBy(session, FROM, by, search));
     }
 }

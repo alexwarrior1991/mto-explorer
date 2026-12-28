@@ -1,6 +1,7 @@
 package com.alejandro.mtoexplorer.repository;
 
 import com.alejandro.mtoexplorer.entity.Track;
+import com.alejandro.mtoexplorer.repository.support.QueryFilter;
 import io.quarkus.hibernate.reactive.panache.PanacheRepository;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -26,5 +27,13 @@ public class TrackRepository implements PanacheRepository<Track> {
 
     public Uni<Long> countByEp(String ep) {
         return count("executionPackage.code", ep);
+    }
+
+    /** Si existe una vía con ese nombre, en el paquete {@code ep} o en cualquiera si es null. */
+    public Uni<Boolean> exists(String ep, String track) {
+        QueryFilter filter = QueryFilter.create()
+                .where("executionPackage.code = :ep", "ep", ep)
+                .where("name = :track", "track", track);
+        return count(filter.hql(), filter.params()).map(found -> found > 0);
     }
 }

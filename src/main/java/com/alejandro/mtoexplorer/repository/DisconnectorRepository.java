@@ -1,6 +1,10 @@
 package com.alejandro.mtoexplorer.repository;
 
 import com.alejandro.mtoexplorer.entity.Disconnector;
+import com.alejandro.mtoexplorer.repository.criteria.DisconnectorField;
+import com.alejandro.mtoexplorer.repository.criteria.FieldSearch;
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
+import com.alejandro.mtoexplorer.repository.support.FieldQueries;
 import com.alejandro.mtoexplorer.repository.support.QueryFilter;
 import io.quarkus.hibernate.reactive.panache.PanacheRepository;
 import io.smallrye.mutiny.Uni;
@@ -10,6 +14,13 @@ import java.util.List;
 
 @ApplicationScoped
 public class DisconnectorRepository implements PanacheRepository<Disconnector> {
+
+    /**
+     * Los alias que usa {@link DisconnectorField}. {@code left join}: con un {@code join} a secas, los que no tienen
+     * estación o vía desaparecerían del recuento.
+     */
+    private static final String FROM = "from Disconnector d join d.executionPackage e "
+            + "left join d.station s left join d.track t";
 
     /** Cómo se llama la "estación" de un seccionador que no tiene: como en el maestro. */
     public static final String NO_STATION = "SIN ESTACION";
@@ -34,5 +45,10 @@ public class DisconnectorRepository implements PanacheRepository<Disconnector> {
                 left join fetch p.track
                 where %s
                 order by coalesce(s.name, '%s'), d.name""".formatted(filter.hql(), NO_STATION), filter.params());
+    }
+
+    /** Cuántas filas hay de cada valor de un campo, tal como está escrito. */
+    public Uni<List<ValueCount>> countBy(DisconnectorField by, FieldSearch<DisconnectorField> search) {
+        return getSession().chain(session -> FieldQueries.countBy(session, FROM, by, search));
     }
 }

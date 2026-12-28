@@ -1,5 +1,8 @@
 package com.alejandro.mtoexplorer.ai;
 
+import com.alejandro.mtoexplorer.ai.tools.PackageTools;
+import com.alejandro.mtoexplorer.ai.tools.ProfileTools;
+import com.alejandro.mtoexplorer.ai.tools.SectioningTools;
 import com.alejandro.mtoexplorer.kp.InvalidKpException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
 import dev.langchain4j.exception.NonRetriableException;
@@ -22,14 +25,14 @@ import java.time.temporal.ChronoUnit;
  * El asistente: una interfaz sin implementación. {@code @RegisterAiService} hace que Quarkus genere
  * el bean al compilar: cada llamada a {@link #chat} monta el mensaje de sistema, la memoria de la
  * conversación y la pregunta, se lo manda al modelo (Ollama, en application.yml) y, si el modelo pide
- * una herramienta de {@link MasterTools}, la ejecuta y le devuelve el resultado, hasta que el modelo
- * contesta con texto.
+ * una de sus herramientas (paquete {@code ai.tools}), la ejecuta y le devuelve el resultado, hasta que
+ * el modelo contesta con texto.
  *
  * <p>{@code @ApplicationScoped}: un bean {@code @RegisterAiService} es {@code @RequestScoped} si no se
  * dice otra cosa, y su memoria se borra al acabar cada petición HTTP. Aquí una conversación dura
  * varias peticiones (las une el {@code @MemoryId}), así que el bean vive toda la aplicación.
  */
-@RegisterAiService(tools = MasterTools.class)
+@RegisterAiService(tools = {PackageTools.class, ProfileTools.class, SectioningTools.class})
 @ApplicationScoped
 public interface MasterAssistant {
 

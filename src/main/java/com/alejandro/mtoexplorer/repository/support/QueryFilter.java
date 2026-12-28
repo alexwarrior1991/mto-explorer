@@ -1,5 +1,7 @@
 package com.alejandro.mtoexplorer.repository.support;
 
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -48,6 +50,29 @@ public final class QueryFilter {
             conditions.add(condition);
             params.put(param, value);
         }
+        return this;
+    }
+
+    /**
+     * {@code expression} vale {@code value} o lo tiene entre sus códigos ({@link ValueCount#SEPARATOR}),
+     * sin distinguir mayúsculas; {@link ValueCount#NO_VALUE} busca las filas sin dato. Si {@code value}
+     * es null, no filtra.
+     *
+     * <p>Se busca {@code |valor|} dentro de {@code |expresión|}: los separadores de los extremos hacen que
+     * {@code MP} no aparezca dentro de {@code AnMP}. Con {@code locate} y no con {@code like}, para que un
+     * {@code _} o un {@code %} del valor no sean comodines.
+     */
+    public QueryFilter matches(String expression, String param, String value) {
+        if (ValueCount.NO_VALUE.equalsIgnoreCase(value)) {
+            return where("(" + expression + ") is null");
+        }
+        return where("locate(concat('%1$s', lower(:%2$s), '%1$s'), concat('%1$s', lower(%3$s), '%1$s')) > 0"
+                .formatted(ValueCount.SEPARATOR, param, expression), param, value);
+    }
+
+    /** Una condición sin parámetros: entra siempre. */
+    public QueryFilter where(String condition) {
+        conditions.add(condition);
         return this;
     }
 

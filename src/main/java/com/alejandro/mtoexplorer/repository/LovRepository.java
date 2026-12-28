@@ -1,8 +1,8 @@
 package com.alejandro.mtoexplorer.repository;
 
 import com.alejandro.mtoexplorer.entity.Lov;
-import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
 import com.alejandro.mtoexplorer.repository.criteria.LovSearch;
+import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
 import com.alejandro.mtoexplorer.repository.support.QueryFilter;
 import io.quarkus.hibernate.reactive.panache.PanacheQuery;
 import io.quarkus.hibernate.reactive.panache.PanacheRepository;
@@ -31,5 +31,10 @@ public class LovRepository implements PanacheRepository<Lov> {
                             l.entity, count(l), sum(case when l.toReview then 1 else 0 end))
                         from Lov l group by l.entity order by l.entity""", LovFamilyCount.class)
                 .getResultList());
+    }
+
+    /** Los códigos escritos exactamente así, sin distinguir mayúsculas: puede haber uno por familia. */
+    public Uni<List<Lov>> findByCode(String code) {
+        return list("lower(code) = lower(?1)", Sort.by("entity"), code);
     }
 }

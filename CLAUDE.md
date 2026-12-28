@@ -40,9 +40,9 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   `concurrentExecution = SKIP` y sus tiempos en `mto.jobs.*` (`"{…}"`), y en `%test` va en `"off"`
   (el test la llama a mano). Una tarea que bloquea es `void`; una reactiva devuelve `Uni<Void>` y no
   bloquea. `MastersImported` solo sale si algo se cargó.
-- **Asistente** (README, «Asistente»; `docs/fase-5.md`): `ai/MasterTools` es la misma capa que `api/`,
-  sin lógica: cada `@Tool` llama a un servicio y devuelve records planos (nunca entidades), pocos
-  (`MAX_PROFILES`), con una descripción que el modelo entienda y los opcionales en
+- **Asistente** (README, «Asistente»; `docs/fase-5.md`): `ai/tools` es la misma capa que `api/`,
+  sin lógica, con una clase por tema: cada `@Tool` llama a un servicio y devuelve records planos (nunca
+  entidades), pocos (`ToolSupport.MAX_ROWS`), con una descripción que el modelo entienda y los opcionales en
   `@P(required = false)`. Las herramientas bloquean (`VertxContextSupport.subscribeAndAwait`), así que
   el asistente se llama desde un worker: el recurso devuelve un tipo normal, no un `Uni`.
   `MasterAssistant` es `@ApplicationScoped` (la memoria dura entre peticiones), su `@SystemMessage` no
@@ -51,6 +51,9 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   proveedor es `mto.ai.provider` (de él sale `quarkus.langchain4j.chat-model.provider`, que es de
   build); uno nuevo es un valor más de `AiProvider`, con su propiedad de modelo y su consejo. Los tests
   no llaman a ningún modelo: `ScriptedChatModel`.
+  Las siete de `MasterAssistant` (`PackageTools`, `ProfileTools`, `SectioningTools`) no cambian: una
+  herramienta nueva va en otra clase. Lo que se puede contar o filtrar es un enum que implementa
+  `QueryField`, con su HQL escrito en él; el texto del modelo entra solo como parámetro.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

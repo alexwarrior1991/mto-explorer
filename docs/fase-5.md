@@ -123,6 +123,9 @@ quarkus:
 
 ## Paso 2. Las herramientas — `ai/MasterTools.java`
 
+> Desde la fase 9, `MasterTools` está repartida en tres clases del paquete `ai/tools` (`PackageTools`,
+> `ProfileTools` y `SectioningTools`), con las mismas siete herramientas.
+
 Un bean normal (`@ApplicationScoped`) con un método `@Tool` por consulta:
 
 | Herramienta | Llama a | Devuelve |

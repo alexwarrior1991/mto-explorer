@@ -108,7 +108,7 @@ Por capas: cada una solo conoce la de debajo.
                   calidad, y JobMonitor / JobControl para verlas y pausarlas desde /api/jobs
 
   ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService, con su tolerancia a
-                  fallos de la fase 7), sus herramientas (MasterTools, @Tool sobre los servicios) y
+                  fallos de la fase 7), sus herramientas (ai/tools, @Tool sobre los servicios) y
                   AssistantService (conversaciones, y fallos → AssistantUnavailableException,
                   AssistantBusyException o AssistantPausedException). Se usa desde api/
 
@@ -236,9 +236,14 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   de sistema (contestar en español y solo con lo que digan las herramientas) y la memoria por
   conversación (`@MemoryId`). Es `@ApplicationScoped`: con el `@RequestScoped` por defecto, la
   memoria se borraría en cada petición.
-- **`MasterTools`**: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
+- **`ai/tools`**, una clase por tema. `PackageTools`, `ProfileTools` y `SectioningTools`: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
   seccionadores y aisladores) que llaman a los servicios y devuelven records planos. Son bloqueantes:
   esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
+- En el mismo paquete, pero **no** para este asistente, están las de la fase 9 (en curso):
+  `ProfileQueryTools` y `CantileverQueryTools` (contar por un campo, buscar por un valor, buscar por una
+  medida), `SectioningQueryTools` (recuentos) y `CatalogTools` (qué significa un código). El campo es
+  siempre un enum (`repository/criteria/ProfileField`…): el modelo elige una constante, nunca escribe
+  HQL. Un paquete o una vía que no existe es un error, no un 0.
 - Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice
   al usuario (`MasterAssistant.toolFailed`, `@HandleToolExecutionError`).
 - Con Ollama apagado o el modelo sin descargar: **503** `/problems/assistant-unavailable`, con el
@@ -389,6 +394,7 @@ roles.
 | Tareas | `MasterWatchJobTest`, `QualitySnapshotJobTest`, `QualityHistoryApiTest` (y `QualityHistoryServiceTest`, `DataDirMissingTest`, `JobMonitorTest`, unitarios) | `@QuarkusTest` con las tareas en `"off"`: el test llama al método `@Scheduled` cuando quiere |
 | Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
+| Herramientas de contar, medir y catálogo | `QueryToolsTest` | Igual, y una vuelta por cada constante de los enums de campos (`@ParameterizedTest`): su HQL es texto y el compilador no lo comprueba |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |
