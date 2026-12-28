@@ -45,8 +45,8 @@ public class CatalogTools {
         this.codes = codes;
     }
 
-    @Tool("Busca un código o una palabra en el catálogo. exact son los códigos que son justo ese texto, con cuántas veces se usa cada uno en cada paquete; others, los demás que lo contienen en el código o en la descripción (los "
-            + MAX_ROWS + " primeros; othersTotal son todos)")
+    @Tool("Busca un código o una palabra en el catálogo. exact son los códigos que son justo ese texto, con cuántas veces se usa cada uno en cada paquete; othersTotal, cuántos más lo contienen en el código o en la descripción; others, los "
+            + MAX_ROWS + " primeros de esos, solo si exact está vacío")
     public CodeMatches lookupCode(@P("un solo código, como EMT-2T, o una palabra de su descripción") String text) {
         String wanted = required("text", blankToNull(text));
         return CodeMatches.of(await(() -> codes.lookup(wanted, MAX_ROWS)));
@@ -80,10 +80,14 @@ public class CatalogTools {
 
     // --- Lo que recibe el modelo ----------------------------------------------------------------
 
+    /**
+     * Si el código está, los parecidos solo se cuentan: con la lista delante, el modelo real contestó a "qué
+     * es el poste HEB-260" explicando también 30 cimentaciones.
+     */
     public record CodeMatches(List<CodeFacts> exact, long othersTotal, List<CodeRow> others) {
         static CodeMatches of(CodeLookup lookup) {
             return new CodeMatches(lookup.exact().stream().map(CodeFacts::of).toList(), lookup.containing().total(),
-                    lookup.containing().items().stream().map(CodeRow::of).toList());
+                    lookup.exact().isEmpty() ? lookup.containing().items().stream().map(CodeRow::of).toList() : List.of());
         }
     }
 

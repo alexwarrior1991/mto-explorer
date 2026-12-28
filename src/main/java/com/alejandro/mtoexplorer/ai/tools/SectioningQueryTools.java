@@ -51,7 +51,7 @@ public class SectioningQueryTools {
         return CountFacts.of(await(() -> sectioning.countDisconnectors(by, search)));
     }
 
-    @Tool("La lista de seccionadores, con su estación, sus vías, su función y el poste en el que está cada uno (PROFILE_ID, PK y tipo de poste). Devuelve el total y los "
+    @Tool("La lista de seccionadores, con su estación, sus vías, su función y el poste en el que está cada uno (PROFILE_ID, PK y tipo de poste): para saber esos datos no hace falta filtrar por ellos. Devuelve el total y los "
             + MAX_ROWS + " primeros, por paquete, estación y nombre")
     public DisconnectorMatches listDisconnectors(
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,
@@ -74,7 +74,7 @@ public class SectioningQueryTools {
         return CountFacts.of(await(() -> sectioning.countSectionInsulators(by, search)));
     }
 
-    @Tool("La lista de aisladores de sección, con sus agujas (código, PK y tangente). Devuelve el total y los "
+    @Tool("La lista de aisladores de sección, con sus vías, su tipo de instalación y sus agujas (código, PK y tangente): para saber esos datos no hace falta filtrar por ellos. Devuelve el total y los "
             + MAX_ROWS + " primeros, por paquete, estación y PK")
     public InsulatorMatches listSectionInsulators(
             @P(value = "código del paquete; sin él, todos los paquetes", required = false) String ep,

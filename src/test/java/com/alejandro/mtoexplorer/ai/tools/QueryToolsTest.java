@@ -32,6 +32,7 @@ import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -105,7 +106,7 @@ class QueryToolsTest {
         assertEquals(List.of(3, 4), profiles.profilesWith(ProfileField.SECTIONING, "s/a", "EP1", null)
                 .first().stream().map(p -> p.order()).toList());
         assertEquals(1, profiles.profilesWith(ProfileField.SECTIONING, "S/A|A/S", "EP1", null).total());
-        assertEquals(0, profiles.profilesWith(ProfileField.SECTIONING, "A", "EP1", null).total());
+        assertNone(() -> profiles.profilesWith(ProfileField.SECTIONING, "A", "EP1", null));
     }
 
     @Test
@@ -266,6 +267,28 @@ class QueryToolsTest {
                 () -> sectioning.countDisconnectors(DisconnectorField.STATION, "EP99", null, null, null));
     }
 
+    /** El modelo real recibió un 0 por un valor inventado y contestó "no hay seccionadores": había once. */
+    @Test
+    void aValueNobodyHasIsExplainedNotAZero() {
+        InvalidSearchException none = assertThrows(InvalidSearchException.class,
+                () -> sectioning.listDisconnectors("EP1", "TRACK 1", DisconnectorField.POLE_TYPE, "DE HORMIGON"));
+        assertEquals("Ahí hay 2 seccionadores, pero con POLE_TYPE = DE HORMIGON no hay. Los valores de POLE_TYPE son: "
+                + "(sin dato): 1; HEB-200: 1. Si los querías todos, repite la llamada sin where ni value", none.getMessage());
+        assertNone(() -> profiles.countProfiles(ProfileField.TRACK, "EP1", null, ProfileField.SECTIONING, "SI"));
+    }
+
+    /** En EP2 no hay seccionadores, con filtro o sin él: ese 0 es la respuesta. */
+    @Test
+    void aRealZeroIsAZero() {
+        assertEquals(0, sectioning.listDisconnectors("EP2", null, null, null).total());
+        assertEquals(0, sectioning.listDisconnectors("EP2", null, DisconnectorField.NORMAL_POSITION, "ABIERTO").total());
+    }
+
+    private static void assertNone(Executable search) {
+        String message = assertThrows(InvalidSearchException.class, search).getMessage();
+        assertTrue(message.startsWith("Ahí hay "), message);
+    }
+
     /** Sin esto, "cuántos HEB-200" con el campo olvidado contaría todos los perfiles. */
     @Test
     void aFilterNeedsItsFieldAndItsValue() {
@@ -278,7 +301,7 @@ class QueryToolsTest {
 
     @Test
     void theValueIsAParameterNotHql() {
-        assertEquals(0, profiles.profilesWith(ProfileField.POLE_TYPE, "x') or ('1' = '1", "EP1", null).total());
+        assertNone(() -> profiles.profilesWith(ProfileField.POLE_TYPE, "x') or ('1' = '1", "EP1", null));
     }
 
     // --- Todos los campos, contra la base de datos ------------------------------------------------
@@ -288,31 +311,33 @@ class QueryToolsTest {
     @EnumSource
     void everyProfileFieldWorks(ProfileField field) {
         assertEquals(6, profiles.countProfiles(field, null, null, null, null).total());
-        profiles.profilesWith(field, "(sin dato)", "EP1", "TRACK 1");
-        profiles.countProfiles(ProfileField.EP, null, null, field, "x");
+        String value = profiles.countProfiles(field, "EP1", null, null, null).values().getFirst().value();
+        assertTrue(profiles.profilesWith(field, value, "EP1", null).total() > 0);
+        assertNone(() -> profiles.countProfiles(ProfileField.EP, null, null, field, "x"));
     }
 
     @ParameterizedTest
     @EnumSource
     void everyCantileverFieldWorks(CantileverField field) {
         assertFalse(cantilevers.countCantilevers(field, null, null, null, null).values().isEmpty());
-        cantilevers.cantileversWith(field, "x", null, null);
+        assertNone(() -> cantilevers.cantileversWith(field, "x", null, null));
     }
 
     @ParameterizedTest
     @EnumSource
     void everyDisconnectorFieldWorks(DisconnectorField field) {
         assertEquals(2, sectioning.countDisconnectors(field, "EP1", null, null, null).total());
-        sectioning.countDisconnectors(DisconnectorField.EP, null, null, field, "SI");
-        sectioning.listDisconnectors(null, "TRACK 1", field, "x");
+        String value = sectioning.countDisconnectors(field, "EP1", null, null, null).values().getFirst().value();
+        assertTrue(sectioning.countDisconnectors(DisconnectorField.EP, null, null, field, value).total() > 0);
+        assertNone(() -> sectioning.listDisconnectors(null, "TRACK 1", field, "x"));
     }
 
     @ParameterizedTest
     @EnumSource
     void everyInsulatorFieldWorks(InsulatorField field) {
         assertEquals(2, sectioning.countSectionInsulators(field, "EP1", null, null, null).total());
-        sectioning.countSectionInsulators(InsulatorField.EP, null, null, field, "x");
-        sectioning.listSectionInsulators(null, "TRACK 1", field, "x");
+        assertNone(() -> sectioning.countSectionInsulators(InsulatorField.EP, null, null, field, "x"));
+        assertNone(() -> sectioning.listSectionInsulators(null, "TRACK 1", field, "x"));
     }
 
     @Test

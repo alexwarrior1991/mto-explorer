@@ -37,7 +37,9 @@ public interface CatalogSpecialist {
             seccionamiento, función de los seccionadores…), qué códigos hay y en qué paquetes se usan.
 
             Reglas:
-            - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
+            - Los datos salen SOLO de las herramientas. No inventes ni completes nada, y no expliques para
+              qué sirve algo si el catálogo no lo dice. Contesta solo lo que pide el encargo.
+            - Los usos son perfiles, ménsulas o seccionadores: di cuál de ellos.
             - Si el catálogo no explica un código, di exactamente eso. No digas qué crees que significa, ni
               por sus letras ni porque se parezca a otro.
             - Un código puede estar en varias familias y significar algo distinto en cada una: dilas todas.

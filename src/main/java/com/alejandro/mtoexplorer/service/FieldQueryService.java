@@ -39,7 +39,9 @@ public class FieldQueryService {
     /** Cuántos perfiles hay de cada valor de {@code by}, en un paquete, una vía o todos los paquetes. */
     @WithSession
     public Uni<Breakdown> countProfiles(ProfileField by, FieldSearch<ProfileField> search) {
-        return scope.check(search).chain(() -> profiles.countBy(by, search)).map(Breakdown::of);
+        return scope.check(search)
+                .chain(() -> profiles.countBy(by, search)).map(Breakdown::of)
+                .chain(found -> scope.explainNone(found, found.total(), "perfiles", search, profiles::countBy));
     }
 
     @WithSession
@@ -47,7 +49,8 @@ public class FieldQueryService {
         PanacheQuery<Profile> query = profiles.searchBy(search);
         return scope.check(search)
                 .chain(() -> query.page(page, size).list())
-                .chain(items -> profiles.count(search).map(total -> new Page<>(items, page, size, total)));
+                .chain(items -> profiles.count(search).map(total -> new Page<>(items, page, size, total)))
+                .chain(found -> scope.explainNone(found, found.total(), "perfiles", search, profiles::countBy));
     }
 
     /** El resumen (cuántos, mínimo, máximo y media) y los {@code size} primeros por valor. */
@@ -62,7 +65,9 @@ public class FieldQueryService {
     /** Cuántas ménsulas hay de cada valor de {@code by}, en un paquete, una vía o todos los paquetes. */
     @WithSession
     public Uni<Breakdown> countCantilevers(CantileverField by, FieldSearch<CantileverField> search) {
-        return scope.check(search).chain(() -> cantilevers.countBy(by, search)).map(Breakdown::of);
+        return scope.check(search)
+                .chain(() -> cantilevers.countBy(by, search)).map(Breakdown::of)
+                .chain(found -> scope.explainNone(found, found.total(), "ménsulas", search, cantilevers::countBy));
     }
 
     @WithSession
@@ -70,7 +75,8 @@ public class FieldQueryService {
         PanacheQuery<Cantilever> query = cantilevers.searchBy(search);
         return scope.check(search)
                 .chain(() -> query.page(page, size).list())
-                .chain(items -> cantilevers.count(search).map(total -> new Page<>(items, page, size, total)));
+                .chain(items -> cantilevers.count(search).map(total -> new Page<>(items, page, size, total)))
+                .chain(found -> scope.explainNone(found, found.total(), "ménsulas", search, cantilevers::countBy));
     }
 
     /** El resumen (cuántos, mínimo, máximo y media) y los {@code size} primeros por valor. */

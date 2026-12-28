@@ -44,12 +44,16 @@ public class SectioningService {
     /** Cuántos seccionadores hay de cada valor de {@code by}, en un paquete o en todos. */
     @WithSession
     public Uni<Breakdown> countDisconnectors(DisconnectorField by, FieldSearch<DisconnectorField> search) {
-        return scope.check(search).chain(() -> disconnectors.countBy(by, search)).map(Breakdown::of);
+        return scope.check(search)
+                .chain(() -> disconnectors.countBy(by, search)).map(Breakdown::of)
+                .chain(found -> scope.explainNone(found, found.total(), "seccionadores", search, disconnectors::countBy));
     }
 
     @WithSession
     public Uni<Breakdown> countSectionInsulators(InsulatorField by, FieldSearch<InsulatorField> search) {
-        return scope.check(search).chain(() -> insulators.countBy(by, search)).map(Breakdown::of);
+        return scope.check(search)
+                .chain(() -> insulators.countBy(by, search)).map(Breakdown::of)
+                .chain(found -> scope.explainNone(found, found.total(), "aisladores", search, insulators::countBy));
     }
 
     /** Los seccionadores que tienen un valor en un campo, o todos, por páginas. */
@@ -57,7 +61,8 @@ public class SectioningService {
     public Uni<Page<Disconnector>> disconnectorsWith(FieldSearch<DisconnectorField> search, int page, int size) {
         return scope.check(search)
                 .chain(() -> disconnectors.searchBy(search).page(page, size).list())
-                .chain(items -> disconnectors.count(search).map(total -> new Page<>(items, page, size, total)));
+                .chain(items -> disconnectors.count(search).map(total -> new Page<>(items, page, size, total)))
+                .chain(found -> scope.explainNone(found, found.total(), "seccionadores", search, disconnectors::countBy));
     }
 
     /** Los {@code size} primeros aisladores que tienen un valor en un campo, o todos, con sus agujas. */
@@ -65,6 +70,7 @@ public class SectioningService {
     public Uni<Page<SectionInsulator>> sectionInsulatorsWith(FieldSearch<InsulatorField> search, int size) {
         return scope.check(search)
                 .chain(() -> insulators.searchBy(search))
-                .map(all -> new Page<>(all.stream().limit(size).toList(), 0, size, all.size()));
+                .map(all -> new Page<>(all.stream().limit(size).toList(), 0, size, all.size()))
+                .chain(found -> scope.explainNone(found, found.total(), "aisladores", search, insulators::countBy));
     }
 }
