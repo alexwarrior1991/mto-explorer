@@ -20,7 +20,7 @@ public class SectionInsulatorRepository implements PanacheRepository<SectionInsu
      * estación o vía desaparecerían del recuento.
      */
     private static final String FROM = "from SectionInsulator i join i.station s join s.executionPackage e "
-            + "left join i.track t";
+            + "left join i.track t left join i.connectedTrack ct";
 
     /**
      * Los de un paquete, opcionalmente de una estación, con sus agujas: una sola consulta con
@@ -45,6 +45,25 @@ public class SectionInsulatorRepository implements PanacheRepository<SectionInsu
 
     /** Cuántas filas hay de cada valor de un campo, tal como está escrito. */
     public Uni<List<ValueCount>> countBy(InsulatorField by, FieldSearch<InsulatorField> search) {
-        return getSession().chain(session -> FieldQueries.countBy(session, FROM, by, search));
+        return getSession().chain(session -> FieldQueries.countBy(session, FROM, by,
+                FieldQueries.filterEitherTrack(search)));
+    }
+
+    /**
+     * Los que tienen un valor en un campo (o todos), con sus agujas, por paquete, estación y PK. Sin páginas:
+     * con el {@code join fetch} de una colección, la base de datos no sabe cortar por aisladores (cortaría
+     * por agujas). Son pocos (284 en el maestro real): quien llama se queda con los primeros.
+     */
+    public Uni<List<SectionInsulator>> searchBy(FieldSearch<InsulatorField> search) {
+        QueryFilter filter = FieldQueries.filterEitherTrack(search);
+        return list("""
+                select i from SectionInsulator i
+                join fetch i.station s
+                join fetch s.executionPackage e
+                left join fetch i.track t
+                left join fetch i.connectedTrack ct
+                left join fetch i.switches w
+                left join fetch w.track%s
+                order by e.code, s.name, i.kp, i.name""".formatted(FieldQueries.where("", filter)), filter.params());
     }
 }

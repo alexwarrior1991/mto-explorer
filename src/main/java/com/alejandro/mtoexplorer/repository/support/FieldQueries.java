@@ -38,10 +38,23 @@ public final class FieldQueries {
         return filter.isEmpty() ? from : from + " where " + filter.hql();
     }
 
+    /**
+     * Como {@link #filter(FieldSearch)}, para lo que puede tocar dos vías ({@code t} y {@code ct}, la
+     * conectada): {@code track} vale por cualquiera de las dos.
+     */
+    public static QueryFilter filterEitherTrack(FieldSearch<?> search) {
+        return filter(new FieldSearch<>(search.ep(), null, search.field(), search.value()))
+                .where("(t.name = :track or ct.name = :track)", "track", search.track());
+    }
+
     /** Cuántas filas hay de cada valor de {@code by}, tal como está escrito en la celda. */
     public static Uni<List<ValueCount>> countBy(Mutiny.Session session, String from, QueryField by,
                                                 FieldSearch<?> search) {
-        QueryFilter filter = filter(search);
+        return countBy(session, from, by, filter(search));
+    }
+
+    public static Uni<List<ValueCount>> countBy(Mutiny.Session session, String from, QueryField by,
+                                                QueryFilter filter) {
         return list(session, ValueCount.class, filter, """
                 select new com.alejandro.mtoexplorer.repository.projection.ValueCount(
                     coalesce(%1$s, '%2$s'), count(*))

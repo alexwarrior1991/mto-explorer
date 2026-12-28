@@ -62,7 +62,9 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   Un parámetro obligatorio de una herramienta se comprueba con `ToolSupport.required`. Llevan `@Retry`; el
   `@Bulkhead` y el `@CircuitBreaker` van a la entrada del equipo. La clave de Fault Tolerance es
   `"…ProfileSpecialist$$QuarkusAgentImpl/investigate"`. Un agente solo compila si otro agente da valor a sus
-  parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde.
+  parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde. Un especialista nuevo se
+  añade a `SpecialistsTest.Who`. Las listas de un agente llevan total y tope, y fallan si el sitio no existe:
+  por eso el de seccionamiento no usa `SectioningTools`.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

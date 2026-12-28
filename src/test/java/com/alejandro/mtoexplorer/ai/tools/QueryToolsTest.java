@@ -6,6 +6,11 @@ import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeFacts;
 import com.alejandro.mtoexplorer.ai.tools.CatalogTools.CodeMatches;
 import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.MeasuredProfile;
 import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.ProfileMatches;
+import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatch;
+import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatches;
+import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.InsulatorMatches;
+import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.PoleFacts;
+import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.SwitchFacts;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
 import com.alejandro.mtoexplorer.repository.criteria.CantileverField;
 import com.alejandro.mtoexplorer.repository.criteria.CantileverMeasure;
@@ -140,14 +145,43 @@ class QueryToolsTest {
     @Test
     void disconnectorsWithoutAStationAreCountedToo() {
         assertEquals(List.of(new ValueCount("AAA", 1), new ValueCount("SIN ESTACION", 1)),
-                sectioning.countDisconnectors(DisconnectorField.STATION, "EP1", null, null).values());
-        assertEquals(1, sectioning.countDisconnectors(DisconnectorField.FUNCTION, "EP1",
+                sectioning.countDisconnectors(DisconnectorField.STATION, "EP1", null, null, null).values());
+        assertEquals(1, sectioning.countDisconnectors(DisconnectorField.FUNCTION, "EP1", null,
                 DisconnectorField.STATION, "SIN ESTACION").total());
     }
 
     @Test
     void insulatorsAreCountedByInstallationType() {
-        assertEquals(2, sectioning.countSectionInsulators(InsulatorField.INSTALLATION_TYPE, "EP1", null, null).total());
+        assertEquals(2, sectioning.countSectionInsulators(InsulatorField.INSTALLATION_TYPE, "EP1", null, null, null).total());
+    }
+
+    /** Los que solo conectan la vía también son suyos, y cada uno dice en qué poste está. */
+    @Test
+    void theDisconnectorsOfATrackIncludeTheOnesThatConnectIt() {
+        DisconnectorMatches found = sectioning.listDisconnectors("EP1", "TRACK 1", null, null);
+        assertEquals(2, found.total());
+        assertEquals(new DisconnectorMatch("EP1", "AAA-01", "AAA", "TRACK 1", null, "12+000", "LoadB/NS", "CERRADO",
+                true, new PoleFacts("1-1.01", "HEB-200")), found.first().getFirst());
+        assertEquals(new DisconnectorMatch("EP1", "NS-01", "SIN ESTACION", "TRACK 2", "TRACK 1", "-0+250", "Disc/PP",
+                null, false, null), found.first().getLast());
+
+        assertEquals(List.of(new ValueCount("(sin dato)", 1), new ValueCount("HEB-200", 1)),
+                sectioning.countDisconnectors(DisconnectorField.POLE_TYPE, "EP1", "TRACK 1", null, null).values());
+        assertEquals(1, sectioning.listDisconnectors(null, null, DisconnectorField.NORMAL_POSITION, "CERRADO").total());
+        assertThrows(ResourceNotFoundException.class,
+                () -> sectioning.listDisconnectors("EP99", null, null, null));
+    }
+
+    /** Dos agujas en un aislador: sigue siendo un aislador. */
+    @Test
+    void insulatorsComeWithTheirSwitches() {
+        InsulatorMatches found = sectioning.listSectionInsulators("EP1", "TRACK 2", null, null);
+        assertEquals(1, found.total());
+        assertEquals(List.of(new SwitchFacts("W1", "12+080", "1:12", true), new SwitchFacts("W2", "12+120", "1:9", false)),
+                found.first().getFirst().switches());
+
+        InsulatorMatches all = sectioning.listSectionInsulators(null, null, null, null);
+        assertEquals(List.of("AAA", "BBB"), all.first().stream().map(i -> i.station()).toList());
     }
 
     // --- Catálogo -------------------------------------------------------------------------------
@@ -189,7 +223,7 @@ class QueryToolsTest {
         assertThrows(ResourceNotFoundException.class,
                 () -> profiles.profilesWith(ProfileField.POLE_TYPE, "HEB-200", null, "TRACK 9"));
         assertThrows(ResourceNotFoundException.class,
-                () -> sectioning.countDisconnectors(DisconnectorField.STATION, "EP99", null, null));
+                () -> sectioning.countDisconnectors(DisconnectorField.STATION, "EP99", null, null, null));
     }
 
     /** Sin esto, "cuántos HEB-200" con el campo olvidado contaría todos los perfiles. */
@@ -228,15 +262,17 @@ class QueryToolsTest {
     @ParameterizedTest
     @EnumSource
     void everyDisconnectorFieldWorks(DisconnectorField field) {
-        assertEquals(2, sectioning.countDisconnectors(field, "EP1", null, null).total());
-        sectioning.countDisconnectors(DisconnectorField.EP, null, field, "SI");
+        assertEquals(2, sectioning.countDisconnectors(field, "EP1", null, null, null).total());
+        sectioning.countDisconnectors(DisconnectorField.EP, null, null, field, "SI");
+        sectioning.listDisconnectors(null, "TRACK 1", field, "x");
     }
 
     @ParameterizedTest
     @EnumSource
     void everyInsulatorFieldWorks(InsulatorField field) {
-        assertEquals(2, sectioning.countSectionInsulators(field, "EP1", null, null).total());
-        sectioning.countSectionInsulators(InsulatorField.EP, null, field, "x");
+        assertEquals(2, sectioning.countSectionInsulators(field, "EP1", null, null, null).total());
+        sectioning.countSectionInsulators(InsulatorField.EP, null, null, field, "x");
+        sectioning.listSectionInsulators(null, "TRACK 1", field, "x");
     }
 
     @Test

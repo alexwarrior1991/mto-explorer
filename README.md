@@ -111,8 +111,9 @@ Por capas: cada una solo conoce la de debajo.
                   fallos de la fase 7), sus herramientas (ai/tools, @Tool sobre los servicios) y
                   AssistantService (conversaciones, y fallos → AssistantUnavailableException,
                   AssistantBusyException o AssistantPausedException). Se usa desde api/
-  ai/team/        el equipo de agentes (fase 9, en curso): TeamService, la entrada, y ProfileSpecialist,
-                  el especialista en perfiles y ménsulas. Aún no hay endpoint
+  ai/team/        el equipo de agentes (fase 9, en curso): TeamService, la entrada, y los
+                  especialistas: ProfileSpecialist (perfiles y ménsulas) y SectioningSpecialist
+                  (seccionadores y aisladores). Aún no hay endpoint
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -243,7 +244,7 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
 - En el mismo paquete, pero **no** para este asistente, están las de la fase 9 (en curso):
   `ProfileQueryTools` y `CantileverQueryTools` (contar por un campo, buscar por un valor, buscar por una
-  medida), `SectioningQueryTools` (recuentos) y `CatalogTools` (qué significa un código). El campo es
+  medida), `SectioningQueryTools` (contar y listar, con el poste de cada seccionador) y `CatalogTools` (qué significa un código). El campo es
   siempre un enum (`repository/criteria/ProfileField`…): el modelo elige una constante, nunca escribe
   HQL. Un paquete o una vía que no existe es un error, no un 0.
 - Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice
@@ -398,7 +399,7 @@ roles.
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
 | Herramientas de contar, medir y catálogo | `QueryToolsTest` | Igual, y una vuelta por cada constante de los enums de campos (`@ParameterizedTest`): su HQL es texto y el compilador no lo comprueba |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
-| Agentes | `ProfileSpecialistTest` | `ScriptedChatModel` haciendo de modelo que se equivoca: argumentos que no valen, un obligatorio olvidado, una herramienta inventada |
+| Agentes | `SpecialistsTest` | Todos los especialistas pasan por lo mismo. `ScriptedChatModel` haciendo de modelo que se equivoca: argumentos que no valen, un obligatorio olvidado, una herramienta inventada |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |
 | Tokens de verdad | `RealTokensTest` | `@TestProfile` que enciende OIDC + `OidcWiremockTestResource`: un servidor OIDC falso que firma tokens. Un token inventado, el token por gRPC, y dos usuarios en la misma conversación |
