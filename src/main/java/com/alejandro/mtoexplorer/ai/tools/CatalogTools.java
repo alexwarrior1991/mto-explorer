@@ -9,6 +9,7 @@ import com.alejandro.mtoexplorer.repository.projection.LovFamilyCount;
 import com.alejandro.mtoexplorer.repository.projection.ValueCount;
 import com.alejandro.mtoexplorer.service.CodeLookupService;
 import com.alejandro.mtoexplorer.service.LovService;
+import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
 import com.alejandro.mtoexplorer.service.model.CodeLookup;
 import com.alejandro.mtoexplorer.service.model.CodeUse;
 import com.alejandro.mtoexplorer.service.model.LovFamily;
@@ -50,7 +51,13 @@ public class CatalogTools {
             + MAX_ROWS + " primeros de esos, solo si exact está vacío")
     public CodeMatches lookupCode(@P("un solo código, como EMT-2T, o una palabra de su descripción") String text) {
         String wanted = required("text", blankToNull(text));
-        return CodeMatches.of(await(() -> codes.lookup(wanted, MAX_ROWS)));
+        CodeMatches found = CodeMatches.of(await(() -> codes.lookup(wanted, MAX_ROWS)));
+        if (found.exact().isEmpty() && found.othersTotal() == 0) {
+            throw new InvalidSearchException("En el catálogo no hay nada con " + wanted + ". Si es el nombre de un "
+                    + "seccionador, de un poste o de una vía, no es un código: busca el código que tiene, como su "
+                    + "función o su tipo, si ya se ha averiguado. Si es un código, di que no está en el catálogo.");
+        }
+        return found;
     }
 
     @Tool("La lista de códigos de una familia, con su descripción. Devuelve el total y los "

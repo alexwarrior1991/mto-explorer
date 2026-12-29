@@ -8,6 +8,7 @@ import com.alejandro.mtoexplorer.repository.DisconnectorRepository;
  */
 public enum DisconnectorField implements QueryField {
     EP("e.code"),
+    NAME("d.name"),
     STATION("coalesce(s.name, '" + DisconnectorRepository.NO_STATION + "')"),
     TRACK("t.name"),
     CONNECTED_TRACK("ct.name"),

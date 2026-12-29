@@ -9,6 +9,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -26,6 +28,9 @@ public class PlanGuardrail implements OutputGuardrail {
     /** EP11A, ep11a o "EP 11A": el número y la letra. */
     private static final Pattern PACKAGE = Pattern.compile("\\bEP ?(\\d+)([A-Z]?)\\b", Pattern.CASE_INSENSITIVE);
 
+    /** Las descripciones solo las ven las herramientas del catálogo. */
+    private static final Pattern MEANING = Pattern.compile("\\bsignifica|\\bquieren? decir\\b", Pattern.CASE_INSENSITIVE);
+
     private final ObjectMapper json;
 
     PlanGuardrail(ObjectMapper json) {
@@ -38,12 +43,27 @@ public class PlanGuardrail implements OutputGuardrail {
         Plan plan = read(request.responseFromLLM().aiMessage().text());
         if (!isComplete(plan)) {
             return reprompt("El plan no es válido", "Eso no es un plan válido. Devuelve solo el JSON pedido, completo, "
-                    + "con al menos un encargo, y en cada uno un especialista y una frase.");
+                    + "con al menos un encargo y no más de " + Plan.MAX_TASKS + ", y en cada uno un especialista y una "
+                    + "frase.");
         }
-        if (!samePackages((String) request.requestParams().variables().get("question"), plan)) {
-            return reprompt("El plan cambia los paquetes de la pregunta", "Los encargos no nombran los mismos paquetes "
-                    + "que la pregunta. No añadas ninguno ni te dejes ninguno: si la pregunta no nombra paquetes, los "
-                    + "encargos tampoco.");
+        String question = (String) request.requestParams().variables().get("question");
+        String tasks = plan.tasks().stream().map(Plan.Assignment::task).collect(Collectors.joining(" "));
+        Set<String> invented = invented(question, tasks);
+        if (!invented.isEmpty()) {
+            // Se le dice cuáles. El primer texto acaba en la excepción; el segundo solo lo ve el modelo.
+            return reprompt("El plan añade paquetes a la pregunta", "La pregunta no nombra "
+                    + String.join(", ", invented) + ". Repite el plan sin nombrarlos: si la pregunta no nombra ningún "
+                    + "paquete, es que los quiere todos, y los encargos tampoco nombran ninguno.");
+        }
+        if (!plan.offTopic() && !packages(tasks).containsAll(packages(question))) {
+            return reprompt("El plan se deja paquetes de la pregunta", "Los encargos no nombran todos los paquetes de "
+                    + "la pregunta. Repite el plan con ellos.");
+        }
+        if (!plan.offTopic() && MEANING.matcher(question).find()
+                && plan.tasks().stream().noneMatch(a -> a.specialist() == Specialist.CATALOG)) {
+            return reprompt("El plan no pregunta por el significado", "La pregunta pide qué significa algo, y eso solo "
+                    + "lo sabe CATALOG. Repite el plan con los mismos encargos y añade otro al final, para CATALOG, "
+                    + "que pregunte qué significa. Si necesita lo que averigüen los otros, con usesPrevious.");
         }
         return success();
     }
@@ -58,9 +78,10 @@ public class PlanGuardrail implements OutputGuardrail {
     }
 
     private static boolean isComplete(Plan plan) {
-        return plan != null && plan.assignments() != null
-                && (plan.offTopic() || !plan.assignments().isEmpty())
-                && plan.assignments().stream().allMatch(a ->
+        return plan != null && plan.tasks() != null
+                && (plan.offTopic() || !plan.tasks().isEmpty())
+                && plan.tasks().size() <= Plan.MAX_TASKS
+                && plan.tasks().stream().allMatch(a ->
                         a != null && a.specialist() != null && a.task() != null && !a.task().isBlank());
     }
 
@@ -70,15 +91,17 @@ public class PlanGuardrail implements OutputGuardrail {
      *
      * <p>Los de más se comparan solo por el número: "los EP 4, 5 y 6" no escribe EP5, y está bien.
      */
-    private static boolean samePackages(String question, Plan plan) {
-        String tasks = plan.assignments().stream().map(Plan.Assignment::task).collect(Collectors.joining(" "));
-        return packages(tasks).containsAll(packages(question))
-                && PACKAGE.matcher(tasks).results().allMatch(ep ->
-                        Pattern.compile("(?<!\\d)" + ep.group(1) + "(?!\\d)").matcher(question).find());
+    private static Set<String> invented(String question, String tasks) {
+        return PACKAGE.matcher(tasks).results()
+                .filter(ep -> !Pattern.compile("(?<!\\d)" + ep.group(1) + "(?!\\d)").matcher(question).find())
+                .map(PlanGuardrail::code).collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static Set<String> packages(String text) {
-        return PACKAGE.matcher(text).results()
-                .map(ep -> (ep.group(1) + ep.group(2)).toUpperCase(Locale.ROOT)).collect(Collectors.toSet());
+        return PACKAGE.matcher(text).results().map(PlanGuardrail::code).collect(Collectors.toSet());
+    }
+
+    private static String code(MatchResult ep) {
+        return ("EP" + ep.group(1) + ep.group(2)).toUpperCase(Locale.ROOT);
     }
 }

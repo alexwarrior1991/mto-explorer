@@ -234,8 +234,14 @@ class QueryToolsTest {
         assertTrue(byWord.exact().isEmpty());
         assertEquals(1, byWord.othersTotal());
         assertEquals("HEB-200", byWord.others().getFirst().code());
+    }
 
-        assertEquals(0, catalog.lookupCode("NO-EXISTE").othersTotal());
+    /** Con una lista vacía, el modelo real se rindió: buscó el nombre del seccionador, con su función delante. */
+    @Test
+    void whatIsNotInTheCatalogIsExplained() {
+        String message = assertThrows(InvalidSearchException.class, () -> catalog.lookupCode("AAA-01")).getMessage();
+        assertTrue(message.contains("AAA-01"), message);
+        assertTrue(message.contains("nombre de un seccionador"), message);
     }
 
     @Test
@@ -365,6 +371,25 @@ class QueryToolsTest {
     void everyMeasureWorks() {
         Arrays.stream(ProfileMeasure.values()).forEach(m -> profiles.profilesByMeasure(m, 0.0, 9999.0, null, null));
         Arrays.stream(CantileverMeasure.values()).forEach(m -> cantilevers.cantileversByMeasure(m, null, null, null, null));
+    }
+
+    /** Sin poder buscarlo por su nombre, el modelo real contestó que no estaba en ningún poste. Lo estaba. */
+    @Test
+    void aDisconnectorAndAnInsulatorAreFoundByName() {
+        var disconnector = sectioning.listDisconnectors("EP1", null, null, null).first().getLast();
+        assertEquals(List.of(disconnector),
+                sectioning.listDisconnectors("EP1", null, DisconnectorField.NAME, disconnector.name()).first());
+        // Dos estaciones tienen un aislador con el mismo nombre.
+        assertEquals(List.of("AAA", "BBB"), sectioning.listSectionInsulators("EP1", null, InsulatorField.NAME, "SI W1-W2")
+                .first().stream().map(SectioningQueryTools.InsulatorMatch::station).toList());
+    }
+
+    /** Con 30 de las 428 de la vía delante, el modelo real se inventó las de un poste. */
+    @Test
+    void theCantileversOfAPoleAreFoundByItsProfileId() {
+        var found = cantilevers.cantileversWith(CantileverField.PROFILE_ID, "1-1.01", "EP1", null);
+        assertFalse(found.first().isEmpty());
+        assertTrue(found.first().stream().allMatch(c -> c.profileId().equals("1-1.01")));
     }
 
     @Test

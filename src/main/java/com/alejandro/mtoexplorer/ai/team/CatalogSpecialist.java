@@ -26,7 +26,6 @@ import java.time.temporal.ChronoUnit;
         toolHallucinationStrategy = ToolErrors.UnknownTool.class)
 public interface CatalogSpecialist {
 
-    /** @param plan de él solo ve su encargo ({@code plan.catalog}), ni la pregunta ni lo de los demás */
     @SystemMessage("""
             Eres el especialista en el catálogo de códigos de un equipo que contesta preguntas sobre los
             maestros de infraestructura ferroviaria (catenaria) de MTO. Recibes un encargo y devuelves, en
@@ -46,6 +45,8 @@ public interface CatalogSpecialist {
             - Un código puede estar en varias familias y significar algo distinto en cada una: dilas todas.
             - En los maestros, una celda con varios códigos los separa con una barra vertical, como en
               "S/A|A/S": busca cada uno por separado.
+            - Si el encargo se refiere a algo ya averiguado, saca de ahí los códigos y busca cada uno, una sola
+              vez aunque se repita. Las vías, los paquetes y los nombres de seccionador no son códigos.
             - Copia los códigos tal como vienen. Si una descripción solo está en inglés, tradúcela y pon
               también el original.
             - Las listas traen como mucho 30 filas. Da siempre el total y escribe todas las filas que
@@ -57,14 +58,14 @@ public interface CatalogSpecialist {
               tus herramientas no los ven: nunca digas que no hay. Contesta tu parte y escribe qué otra
               parte no es tuya.
             """)
-    @UserMessage("{plan.catalog}")
+    @UserMessage("{briefing.text}")
     @Agent(description = "El catálogo de códigos: qué significa un código, qué códigos hay de cada familia y cuántas veces se usa cada uno en cada paquete",
-            outputKey = "catalogFindings")
+            outputKey = "found")
     @ToolBox(CatalogTools.class)
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(Plan plan);
+    String investigate(Briefing briefing);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {

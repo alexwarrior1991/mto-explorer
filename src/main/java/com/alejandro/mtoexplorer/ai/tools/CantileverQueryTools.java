@@ -47,7 +47,7 @@ public class CantileverQueryTools {
         return CountFacts.of(await(() -> queries.countCantilevers(by, search)));
     }
 
-    @Tool("Las ménsulas que tienen un valor en un campo, por ejemplo un tipo, con el perfil del que cuelgan. Devuelve el total y las "
+    @Tool("Las ménsulas que tienen un valor en un campo, por ejemplo un tipo, con el perfil del que cuelgan. Para las de un poste: where = PROFILE_ID. Devuelve el total y las "
             + MAX_ROWS + " primeras, por paquete, vía y orden")
     public CantileverMatches cantileversWith(
             @P("en qué campo se busca") CantileverField where,

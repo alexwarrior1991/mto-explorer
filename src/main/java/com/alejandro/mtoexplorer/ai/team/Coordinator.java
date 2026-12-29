@@ -28,7 +28,7 @@ public interface Coordinator {
             ferroviaria (catenaria) de MTO. Tú no contestas: repartes la pregunta entre los especialistas.
 
             Los especialistas:
-            - PROFILES: los paquetes de ejecución (EP6, EP11A…), sus vías y sus estaciones; los perfiles, que
+            - PROFILES: los paquetes de ejecución (EP), sus vías y sus estaciones; los perfiles, que
               son los postes y los pórticos; los vanos; las ménsulas. Cuántos hay, cuáles y sus medidas.
             - SECTIONING: los seccionadores y los aisladores de sección con sus agujas. Cuántos hay, cuáles,
               en qué vía y estación están, en qué tipo de poste, cuáles tienen una función y si están abiertos o
@@ -39,10 +39,16 @@ public interface Coordinator {
 
             Reglas:
             - Usa los menos posibles: casi siempre basta uno. En qué poste está un seccionador lo sabe
-              SECTIONING, sin ayuda de PROFILES.
-            - Un encargo por especialista, solo con su parte de la pregunta.
+              SECTIONING, y dónde se usa un código, CATALOG, los dos sin ayuda de PROFILES.
+            - Qué es o qué significa algo lo sabe SOLO CATALOG, sea de quien sea ese código.
+              "¿Qué es HEB-280 y dónde se usa?" es un solo encargo, para CATALOG.
+            - A cada uno, solo su parte de la pregunta.
             - El especialista no ve la pregunta ni los otros encargos. Escríbele una frase completa, con el
-              paquete, la vía, los códigos y los límites copiados tal como vienen en la pregunta.
+              paquete, la vía, los códigos y los límites copiados tal como vienen en la pregunta. Si la
+              pregunta no nombra ningún paquete, no nombres tú ninguno. Si pregunta cuáles, no pidas cuántos.
+            - Trabajan en el orden de la lista. Si para una parte hace falta algo que averigua otra, pon esa
+              otra delante y marca usesPrevious en la que la necesita: recibirá lo averiguado. En las que se
+              contestan solas, usesPrevious es false.
             - No pidas nada que no se pregunte, y no contestes tú aunque creas saberlo.
             - Una pregunta corta también va de estos datos si habla de un código, una función, un paquete,
               una vía o una estación. offTopic es solo para lo demás, como el tiempo que hace o un saludo:
@@ -50,7 +56,15 @@ public interface Coordinator {
 
             Por ejemplo, "¿Cuántos postes HEB-280 hay en la TRACK 3 de EP4, y cuántos aisladores?" son dos
             encargos. A PROFILES: "¿Cuántos postes HEB-280 hay en la TRACK 3 de EP4?". Y a SECTIONING:
-            "¿Cuántos aisladores hay en la TRACK 3 de EP4?".
+            "¿Cuántos aisladores hay en la TRACK 3 de EP4?". Ninguno necesita al otro.
+
+            Otro: "¿De qué tipo es el poste 4-1.02 de EP4 y qué significa?" son dos encargos encadenados.
+            Primero, a PROFILES: "¿De qué tipo es el poste 4-1.02 de EP4?". Y después, a CATALOG, con
+            usesPrevious: "¿Qué significa ese tipo de poste?".
+
+            Y otro: "¿Cuántos aisladores tiene el paquete con más ménsulas?". Primero, a PROFILES: "¿Qué
+            paquete tiene más ménsulas?". Y después, a SECTIONING, con usesPrevious: "¿Cuántos aisladores
+            tiene ese paquete?".
             """)
     @UserMessage("{question}")
     @Agent(description = "Decide qué especialistas contestan una pregunta y qué se le pide a cada uno", outputKey = "plan")

@@ -112,10 +112,10 @@ Por capas: cada una solo conoce la de debajo.
                   AssistantService (conversaciones, y fallos → AssistantUnavailableException,
                   AssistantBusyException o AssistantPausedException). Se usa desde api/
   ai/team/        el equipo de agentes (fase 9, en curso): TeamService, la entrada;
-                  TeamWorkflow, el flujo; Coordinator, que reparte la pregunta en un Plan, y los
+                  TeamWorkflow, el flujo; Coordinator, que reparte la pregunta en un Plan; los
                   especialistas: ProfileSpecialist (perfiles y ménsulas), SectioningSpecialist
                   (seccionadores y aisladores) y CatalogSpecialist (qué significa un código
-                  y dónde se usa). Aún no hay endpoint
+                  y dónde se usa); y Writer, que une lo que encuentran. Aún no hay endpoint
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -402,7 +402,7 @@ roles.
 | Herramientas de contar, medir y catálogo | `QueryToolsTest` | Igual, y una vuelta por cada constante de los enums de campos (`@ParameterizedTest`): su HQL es texto y el compilador no lo comprueba |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
 | Agentes | `SpecialistsTest` | Todos los especialistas pasan por lo mismo. `ScriptedChatModel` haciendo de modelo que se equivoca: argumentos que no valen, un obligatorio olvidado, una herramienta inventada |
-| El equipo | `TeamServiceTest` | A quién llega la pregunta y qué parte ve cada uno, que trabajan de uno en uno, qué pasa si el plan no vale, y dos preguntas a la vez sin mezclarse |
+| El equipo | `TeamServiceTest` | A quién llega la pregunta y qué parte ve cada uno, que trabajan de uno en uno, los encargos encadenados, qué recibe el redactor y cuándo no hace falta, qué pasa si el plan no vale, y dos preguntas a la vez sin mezclarse |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |
 | Tokens de verdad | `RealTokensTest` | `@TestProfile` que enciende OIDC + `OidcWiremockTestResource`: un servidor OIDC falso que firma tokens. Un token inventado, el token por gRPC, y dos usuarios en la misma conversación |

@@ -58,27 +58,38 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   **sin memoria** (`NoChatMemoryProviderSupplier`: por defecto la comparten todos los agentes y todas las
   peticiones), con sus herramientas en `@ToolBox`. Un modelo se equivoca al llamarlas: cada agente lleva
   `@HandleToolExecutionError`, `@HandleToolArgumentError` y `toolHallucinationStrategy`, los tres de
-  `ToolErrors` (sin los dos últimos, un valor fuera de un enum o una herramienta inventada tira la pregunta).
-  Un parámetro obligatorio de una herramienta se comprueba con `ToolSupport.required`. Llevan `@Retry`; el
+  `ToolErrors` (sin los dos últimos, un valor fuera de un enum o una herramienta inventada tira la pregunta). Un
+  parámetro obligatorio de una herramienta se comprueba con `ToolSupport.required`. Llevan `@Retry`; el
   `@Bulkhead` y el `@CircuitBreaker` van a la entrada del equipo. La clave de Fault Tolerance es
   `"…ProfileSpecialist$$QuarkusAgentImpl/investigate"`. Un agente solo compila si otro agente da valor a sus
   parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde. Un especialista nuevo se
   añade a `SpecialistsTest.Who`. Las listas de un agente llevan total y tope, y fallan si el sitio no existe:
   por eso el de seccionamiento no usa `SectioningTools`. Un filtro que no encuentra nada tampoco da un 0: dice
-  cuántos hay sin filtrar y qué valores tienen (`SearchScope.explainNone`), o el modelo contesta «no hay». Lo que
-  un modelo tendería a deducir se le dice: cuántas filas faltan, aunque sean 0 (`notShown`), y con una frase, no
-  con un null, lo que no está (`CatalogTools.NO_DESCRIPTION`, `DisconnectorRepository.NO_POLE`). Dónde se usa un código se cuenta en los perfiles
-  (`LovFamily`), nunca con la columna `EPS` del catálogo.
-  El **flujo** es `TeamWorkflow`: el `Coordinator` (sin herramientas) devuelve un `Plan`, y cada especialista
-  recibe `Plan plan` y ve solo su encargo (`@UserMessage("{plan.profiles}")`). Cada especialista va en **su**
-  `@ConditionalAgent`: varios en uno se lanzan en paralelo y en hilos ajenos a Quarkus. Lo que un modelo
-  devuelve como objeto lleva `@OutputGuardrails`, que pide otro sin citar la respuesta; `PlanGuardrail`
-  comprueba además que los encargos nombran los mismos paquetes que la pregunta. Es una lista de cosas y no un
-  campo por cosa, porque un modelo rellena los campos que sobran («no aplica»). Cada campo lleva
-  `@JsonProperty(required = true)`, y no contestar tiene que decirse (`offTopic`): un `{}` o una lista vacía son
-  la salida fácil, y el modelo la usa. Un especialista nuevo: un valor en `Specialist`, su método en `Plan`, su
-  paso en `TeamWorkflow`, su clave en `TeamService` y su línea en las instrucciones del `Coordinator`. Un cambio
-  en esas instrucciones se prueba con el modelo real: los tests no saben si reparte bien.
+  cuántos hay sin filtrar y qué valores tienen (`SearchScope.explainNone`), o el modelo contesta «no hay». Lo
+  que tiene nombre se puede buscar por él (`NAME`, `PROFILE_ID`): sin eso, el modelo contestó que un seccionador
+  no tenía poste. Lo que un modelo tendería a deducir se le dice: cuántas filas faltan, aunque sean 0
+  (`notShown`), y con una frase, no con un null, lo que no está (`CatalogTools.NO_DESCRIPTION`,
+  `DisconnectorRepository.NO_POLE`). Dónde se usa un código se cuenta en los perfiles (`LovFamily`), nunca con
+  la columna `EPS` del catálogo.
+  El **flujo** es `TeamWorkflow`: el `Coordinator` (sin herramientas) devuelve un `Plan`, una lista **ordenada**
+  de encargos; un `@LoopAgent` hace uno por vuelta, y el `Writer` une lo encontrado, solo si hay más de un
+  hallazgo (con uno, copiarlo tarda y puede estropear una cifra). Cada especialista recibe un `Briefing`: solo
+  su encargo, y no la pregunta entera, o contesta por los demás. Si todo es para uno, la pregunta tal cual: al
+  reescribirla se pierden matices («qué vanos» pasó a «cuántos»). Y un encargo encadenado (`usesPrevious`)
+  recibe la pregunta y lo averiguado, y no la frase del plan, que se escribió antes de que se averiguara nada y
+  lleva inventado lo que faltaba. Las condiciones de un `@ConditionalAgent` son **excluyentes**: con dos ciertas
+  lanza los agentes en paralelo y en hilos ajenos a Quarkus. Un parámetro que nadie ha dejado en el
+  `AgenticScope` es una excepción, no un null: lo que puede faltar se lee de él. `maxIterations` corta sin
+  avisar: lo que da vueltas al bucle se limita antes (`Plan.MAX_TASKS`).
+  Lo que un modelo devuelve como objeto lleva `@OutputGuardrails`, que pide otro sin citar la respuesta;
+  `PlanGuardrail` comprueba además que los encargos nombran los mismos paquetes que la pregunta, y que qué
+  significa algo se le pregunta al catálogo. Es una lista de cosas y no un campo por cosa, porque un modelo
+  rellena los campos que sobran («no aplica»). Cada campo lleva `@JsonProperty(required = true)`, y no contestar
+  tiene que decirse (`offTopic`): un `{}` o una lista vacía son la salida fácil, y el modelo la usa. Ollama hace
+  escribir los campos por orden **alfabético**, no el del esquema, y un modelo decide cada uno con lo ya
+  escrito: el nombre importa (`usesPrevious` va tras `task`). Un especialista nuevo: un valor en `Specialist`,
+  su sitio y su condición en `TeamWorkflow.WhoeverItIsFor` y su línea en las instrucciones del `Coordinator`. Un
+  cambio en las instrucciones se prueba con el modelo real: los tests no saben si reparte o redacta bien.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

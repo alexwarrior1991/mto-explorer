@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,7 +36,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** El reparto: a quién llega la pregunta, qué parte ve cada uno y qué pasa si el plan no vale. */
+/**
+ * El equipo entero: a quién llega la pregunta, qué ve cada uno, cómo se une lo que encuentran y qué pasa si el
+ * plan no vale.
+ */
 @QuarkusTest
 @WithTestResource(MasterFixturesResource.class)
 class TeamServiceTest {
@@ -52,26 +56,45 @@ class TeamServiceTest {
     }
 
     private static String assignment(Specialist specialist, String task) {
-        return "{\"specialist\": \"%s\", \"task\": \"%s\"}".formatted(specialist, task);
+        return "{\"specialist\": \"%s\", \"task\": \"%s\", \"usesPrevious\": false}".formatted(specialist, task);
+    }
+
+    /** Un encargo que necesita lo que han averiguado los anteriores. */
+    private static String followUp(Specialist specialist, String task) {
+        return assignment(specialist, task).replace("false", "true");
     }
 
     private static String plan(String... assignments) {
-        return "{\"offTopic\": %s, \"assignments\": [%s]}".formatted(assignments.length == 0, String.join(", ", assignments));
+        return "{\"offTopic\": %s, \"tasks\": [%s]}".formatted(assignments.length == 0, String.join(", ", assignments));
     }
 
+    /** Con un solo hallazgo no hay nada que unir: pasarlo por el redactor costaría tiempo y podría estropearlo. */
     @Test
-    void onlyTheSpecialistInThePlanWorks() {
+    void whatASingleSpecialistFindsIsTheAnswer() {
         model.answer(request -> plan(assignment(Specialist.SECTIONING, "¿Cuántos seccionadores hay en EP1?")))
                 .callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}")
                 .answer(request -> "Hay 2");
 
-        List<Finding> findings = team.ask("¿Cuántos seccionadores hay en EP1?");
+        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay en EP1?");
 
+        assertEquals("Hay 2", answer.text());
         assertEquals(List.of(new Finding(Specialist.SECTIONING, "¿Cuántos seccionadores hay en EP1?", "Hay 2")),
-                findings);
+                answer.findings());
         // El coordinador no tiene herramientas: no puede contestar él.
         assertTrue(model.requests().getFirst().toolSpecifications().isEmpty());
         assertEquals(3, model.requests().size());
+    }
+
+    /** Reescribirla solo sirve para partirla: el modelo real cambió "qué vanos pasan" por "cuántos vanos pasan". */
+    @Test
+    void theOnlyTaskIsTheQuestionAsItWasAsked() {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, "¿Cuántos vanos pasan de 60 m?")))
+                .answer(ScriptedChatModel::lastMessageText);
+
+        TeamAnswer answer = team.ask("¿Qué vanos pasan de 60 m?");
+
+        assertEquals(List.of(new Finding(Specialist.PROFILES, "¿Qué vanos pasan de 60 m?", "¿Qué vanos pasan de 60 m?")),
+                answer.findings());
     }
 
     /** Con la pregunta entera, el de perfiles contestaba por los seccionadores: "no hay". Había nueve. */
@@ -80,23 +103,21 @@ class TeamServiceTest {
         model.answer(request -> plan(
                         assignment(Specialist.SECTIONING, "¿Cuántos seccionadores hay en TRACK 2 de EP1?"),
                         assignment(Specialist.PROFILES, "¿Cuántos perfiles tiene TRACK 2 de EP1?")))
-                .answer(request -> "201").answer(request -> "9");
+                .answer(request -> "9").answer(request -> "201").answer(request -> "201 y 9");
 
-        List<Finding> findings = team.ask("¿Cuántos perfiles tiene TRACK 2 de EP1 y cuántos seccionadores?");
+        TeamAnswer answer = team.ask("¿Cuántos perfiles tiene TRACK 2 de EP1 y cuántos seccionadores?");
 
-        // En el orden de Specialist, no en el del plan.
-        assertEquals(List.of(Specialist.PROFILES, Specialist.SECTIONING), findings.stream().map(Finding::specialist).toList());
-        assertEquals(List.of("201", "9"), findings.stream().map(Finding::text).toList());
-        ChatRequest profiles = model.requests().get(1);
-        assertEquals("¿Cuántos perfiles tiene TRACK 2 de EP1?", ScriptedChatModel.lastMessageText(profiles));
-        ChatRequest sectioning = model.requests().get(2);
+        // En el orden del plan, que es el que permite encadenarlos.
+        assertEquals(List.of("9", "201"), answer.findings().stream().map(Finding::text).toList());
+        ChatRequest sectioning = model.requests().get(1);
         assertEquals("¿Cuántos seccionadores hay en TRACK 2 de EP1?", ScriptedChatModel.lastMessageText(sectioning));
-        assertFalse(sectioning.messages().toString().contains("201"));
+        ChatRequest profiles = model.requests().get(2);
+        assertEquals("¿Cuántos perfiles tiene TRACK 2 de EP1?", ScriptedChatModel.lastMessageText(profiles));
     }
 
-    /** En un solo {@code @ConditionalAgent}, los tres irían a la vez y en hilos ajenos a Quarkus. */
+    /** Con dos condiciones ciertas a la vez, el {@code @ConditionalAgent} los lanzaría en hilos ajenos a Quarkus. */
     @Test
-    void theyWorkOneAfterAnotherOnTheCallingThread() {
+    void everyoneWorksOneAfterAnotherOnTheCallingThread() {
         Set<Thread> threads = ConcurrentHashMap.newKeySet();
         Function<String, Function<ChatRequest, String>> answer = text -> request -> {
             threads.add(Thread.currentThread());
@@ -104,50 +125,174 @@ class TeamServiceTest {
         };
         model.answer(answer.apply(plan(assignment(Specialist.PROFILES, "a"), assignment(Specialist.SECTIONING, "b"),
                         assignment(Specialist.CATALOG, "c"))))
-                .answer(answer.apply("1")).answer(answer.apply("2")).answer(answer.apply("3"));
+                .answer(answer.apply("1")).answer(answer.apply("2")).answer(answer.apply("3"))
+                .answer(answer.apply("123"));
 
-        assertEquals(List.of("1", "2", "3"), team.ask("todo").stream().map(Finding::text).toList());
+        assertEquals("123", team.ask("todo").text());
         assertEquals(Set.of(Thread.currentThread()), threads);
     }
 
+    /** A "¿Qué es HEB-260 y dónde se usa?", el modelo real llamó dos veces al catálogo: el doble de tiempo y de texto. */
     @Test
-    void twoTasksForTheSameSpecialistAreOne() {
-        model.answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP"), assignment(Specialist.CATALOG, "Qué es S/A")))
+    void severalTasksForOneSpecialistAreASingleOne() {
+        model.answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP"), followUp(Specialist.CATALOG, "Qué es S/A")))
                 .answer(ScriptedChatModel::lastMessageText);
 
-        assertEquals("Qué es MP\nQué es S/A", team.ask("¿Qué son MP y S/A?").getFirst().text());
+        assertEquals("¿Qué son MP y S/A?", team.ask("¿Qué son MP y S/A?").text());
         assertEquals(2, model.requests().size());
+    }
+
+    @Test
+    void aSpecialistCanWorkAgainAfterAnother() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "a"), assignment(Specialist.PROFILES, "b"),
+                        assignment(Specialist.SECTIONING, "c")))
+                .answer(ScriptedChatModel::lastMessageText).answer(ScriptedChatModel::lastMessageText)
+                .answer(ScriptedChatModel::lastMessageText).answer(request -> "todo");
+
+        assertEquals(List.of("a", "b", "c"), team.ask("x").findings().stream().map(Finding::text).toList());
     }
 
     @Test
     void aQuestionAboutSomethingElseBothersNobody() {
         model.answer(request -> plan());
 
-        assertTrue(team.ask("¿Qué tiempo hace?").isEmpty());
+        TeamAnswer answer = team.ask("¿Qué tiempo hace?");
+
+        assertEquals(TeamAnswer.OFF_TOPIC, answer.text());
+        assertTrue(answer.findings().isEmpty());
         assertEquals(1, model.requests().size());
     }
 
-    /** Con algo opcional en el esquema, el modelo real contestó {@code {}} a una pregunta buena. Y el orden importa. */
+    /** El modelo real dijo offTopic y, aun así, mandó buscar el tiempo de Barcelona en el catálogo. */
+    @Test
+    void offTopicWinsOverTheTasks() {
+        model.answer(request -> plan(assignment(Specialist.CATALOG, "¿Qué tiempo hace?"))
+                .replace("\"offTopic\": false", "\"offTopic\": true"));
+
+        assertEquals(TeamAnswer.OFF_TOPIC, team.ask("¿Qué tiempo hace?").text());
+        assertEquals(1, model.requests().size());
+    }
+
+    // --- Encargos encadenados -----------------------------------------------------------------------
+
+    /**
+     * El coordinador escribe los encargos antes de que se averigüe nada. A "¿Qué función tiene MOM-03 y qué quiere
+     * decir?", el modelo real le pidió al catálogo "¿Qué quiere decir el código MOM-03?", que no es un código.
+     */
+    @Test
+    void aTaskThatNeedsThePreviousOnesReceivesTheQuestionAndWhatTheyFound() {
+        String question = "¿Qué función tiene MOM-03 y qué quiere decir?";
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "¿Qué función tiene MOM-03?"),
+                        followUp(Specialist.CATALOG, "¿Qué es el código MOM-03?")))
+                .answer(request -> "Tiene LoadB/PP").answer(request -> "LoadB/PP es un seccionador")
+                .answer(request -> "unido");
+
+        TeamAnswer answer = team.ask(question);
+
+        String catalog = ScriptedChatModel.lastMessageText(model.requests().get(2));
+        assertTrue(catalog.contains(question), catalog);
+        assertTrue(catalog.contains("Tiene LoadB/PP"), catalog);
+        assertFalse(catalog.contains("¿Qué es el código MOM-03?"), catalog);
+        // Tampoco al redactor: con un encargo equivocado encima, dio por no contestado lo que estaba debajo.
+        assertEquals(question, answer.findings().getLast().task());
+    }
+
+    /** Y al revés: con un orden fijo de especialistas, perfiles iría siempre delante. */
+    @Test
+    void profilesCanFollowSectioning() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "¿En qué poste está AUT-01?"),
+                        followUp(Specialist.PROFILES, "¿Qué ménsulas tiene ese poste?")))
+                .answer(request -> "En 5-1.17").answer(request -> "Tiene 2").answer(request -> "unido");
+
+        team.ask("¿Qué ménsulas tiene el poste de AUT-01?");
+
+        assertTrue(ScriptedChatModel.lastMessageText(model.requests().get(2)).contains("En 5-1.17"));
+    }
+
+    /** El primero no tiene a nadie delante, diga lo que diga el modelo. */
+    @Test
+    void theFirstTaskHasNothingBeforeIt() {
+        model.answer(request -> plan(followUp(Specialist.CATALOG, "Qué es MP"))).answer(request -> "Punto fijo");
+
+        team.ask("¿Qué es MP?");
+
+        assertEquals("¿Qué es MP?", ScriptedChatModel.lastMessageText(model.requests().get(1)));
+    }
+
+    // --- El redactor ----------------------------------------------------------------------------------
+
+    @Test
+    void theWriterReceivesTheQuestionAndWhatEveryoneFound() {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, "¿Cuántos perfiles?"),
+                        assignment(Specialist.CATALOG, "¿Qué es MP?")))
+                // Llaves: lo encontrado es un valor, no parte de la plantilla.
+                .answer(request -> "Hay {201}").answer(request -> "Punto fijo")
+                .answer(request -> "Hay 201, y MP es el punto fijo");
+
+        TeamAnswer answer = team.ask("¿Cuántos perfiles hay y qué es MP?");
+
+        assertEquals("Hay 201, y MP es el punto fijo", answer.text());
+        ChatRequest writer = model.requests().getLast();
+        String message = ScriptedChatModel.lastMessageText(writer);
+        for (String part : List.of("¿Cuántos perfiles hay y qué es MP?", "¿Cuántos perfiles?", "Hay {201}",
+                "¿Qué es MP?", "Punto fijo")) {
+            assertTrue(message.contains(part), () -> "falta " + part + " en " + message);
+        }
+        // Sin herramientas: no puede buscar nada por su cuenta.
+        assertTrue(writer.toolSpecifications().isEmpty());
+    }
+
+    @Test
+    void aSaturatedWriterIsRetriedWithoutAskingTheSpecialistsAgain() {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, "a"), assignment(Specialist.CATALOG, "b")))
+                .answer(request -> "1").answer(request -> "2")
+                .fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos"))
+                .answer(request -> "1 y 2");
+
+        assertEquals("1 y 2", assertTimeout(Duration.ofMillis(900), () -> team.ask("a y b")).text());
+        assertEquals(6, model.requests().size());
+    }
+
+    // --- El plan ------------------------------------------------------------------------------------
+
+    /** Con algo opcional en el esquema, el modelo real contestó {@code {}} a una pregunta buena. */
     @Test
     void theSchemaLeavesNothingOptional() {
-        JsonObjectSchema plan = (JsonObjectSchema) JsonSchemas.jsonSchemaFrom(Plan.class).orElseThrow().rootElement();
-        assertEquals(List.of("offTopic", "assignments"), plan.required());
-        assertEquals(List.of("offTopic", "assignments"), List.copyOf(plan.properties().keySet()));
-        JsonObjectSchema assignment = (JsonObjectSchema) ((JsonArraySchema) plan.properties().get("assignments")).items();
-        assertEquals(List.of("specialist", "task"), assignment.required());
+        assertEquals(List.of("offTopic", "tasks"), planSchema().required());
+        assertEquals(List.of("specialist", "task", "usesPrevious"), taskSchema().required());
+    }
+
+    /**
+     * Un modelo decide cada campo con lo que ya ha escrito, y Ollama los hace escribir por orden alfabético. Con
+     * otro nombre, {@code usesPrevious} se decidiría antes de que haya encargo.
+     */
+    @Test
+    void theFieldsAreWrittenInTheOrderTheyAreDeclared() {
+        for (JsonObjectSchema schema : List.of(planSchema(), taskSchema())) {
+            List<String> declared = List.copyOf(schema.properties().keySet());
+            assertEquals(declared.stream().sorted().toList(), declared);
+        }
+    }
+
+    private static JsonObjectSchema planSchema() {
+        return (JsonObjectSchema) JsonSchemas.jsonSchemaFrom(Plan.class).orElseThrow().rootElement();
+    }
+
+    private static JsonObjectSchema taskSchema() {
+        return (JsonObjectSchema) ((JsonArraySchema) planSchema().properties().get("tasks")).items();
     }
 
     // --- El plan no vale --------------------------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(strings = {"Hay SECRETO postes", "", "{}", "{\"offTopic\": false, \"assignments\": []}", "{\"assignments\": [{\"specialist\": \"POSTES\", \"task\": \"x\"}]}",
-            "{\"assignments\": [{\"specialist\": \"CATALOG\", \"task\": \" \"}]}", "{\"assignments\": [{\"task\": \"x\"}]}"})
+    @ValueSource(strings = {"Hay SECRETO postes", "", "{}", "{\"offTopic\": false, \"tasks\": []}", "{\"tasks\": [{\"specialist\": \"POSTES\", \"task\": \"x\"}]}",
+            "{\"tasks\": [{\"specialist\": \"CATALOG\", \"task\": \" \"}]}", "{\"tasks\": [{\"task\": \"x\"}]}"})
     void aBadPlanIsAskedAgain(String bad) {
         model.answer(request -> bad)
                 .answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP")))
                 .answer(request -> "Punto fijo");
 
-        assertEquals("Punto fijo", team.ask("¿Qué es MP?").getFirst().text());
+        assertEquals("Punto fijo", team.ask("¿Qué es MP?").text());
         // Al repetir, el modelo sigue teniendo la pregunta.
         assertTrue(model.requests().get(1).messages().toString().contains("¿Qué es MP?"));
     }
@@ -166,7 +311,60 @@ class TeamServiceTest {
                 .answer(request -> valid ? "de los especialistas" : plan(assignment(Specialist.PROFILES, question)))
                 .answer(request -> "de los especialistas");
 
-        assertEquals(valid ? task : question, team.ask(question).getFirst().task());
+        assertEquals("de los especialistas", team.ask(question).text());
+        assertEquals(valid ? 2 : 3, model.requests().size());
+    }
+
+    /** Un plan sin fin: el bucle se cortaría a medias, y la respuesta parecería completa. */
+    @Test
+    void aPlanWithTooManyTasksIsAskedAgain() {
+        model.answer(request -> plan(tasks(Plan.MAX_TASKS + 1)))
+                .answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP"))).answer(request -> "Punto fijo");
+
+        assertEquals("Punto fijo", team.ask("¿Qué es MP?").text());
+    }
+
+    @Test
+    void theLongestPlanIsDoneToTheEnd() {
+        model.answer(request -> plan(tasks(Plan.MAX_TASKS)));
+        for (int i = 0; i < Plan.MAX_TASKS; i++) {
+            model.answer(request -> "Punto fijo");
+        }
+        model.answer(request -> "unido");
+
+        assertEquals(Plan.MAX_TASKS, team.ask("¿Qué es MP?").findings().size());
+    }
+
+    private static String[] tasks(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> assignment(i % 2 == 0 ? Specialist.CATALOG : Specialist.PROFILES, "Qué es MP"))
+                .toArray(String[]::new);
+    }
+
+    /** El modelo real cambió "qué significa la función" por "qué función tienen", que es otra pregunta. */
+    @ParameterizedTest
+    @ValueSource(strings = {"¿Qué significa la función de AUT-01?", "que quiere decir la función de AUT-01",
+            "Dime el significado de la función de AUT-01"})
+    void whatSomethingMeansIsAlwaysForTheCatalog(String question) {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "¿Qué función tiene AUT-01?")))
+                .answer(request -> plan(assignment(Specialist.SECTIONING, "¿Qué función tiene AUT-01?"),
+                        followUp(Specialist.CATALOG, "¿Qué significa esa función?")))
+                .answer(request -> "ED/T").answer(request -> "Puesta a tierra").answer(request -> "unido");
+
+        assertEquals("unido", team.ask(question).text());
+    }
+
+    /** Con un "no añadas ninguno" a secas, el modelo real volvió a inventárselos. */
+    @Test
+    void theModelIsToldWhichPackagesItInvented() {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, "¿Dónde se usa HEB-260 en EP6 y ep 11A?")))
+                .answer(request -> plan(assignment(Specialist.PROFILES, "¿Dónde se usa HEB-260?")))
+                .answer(request -> "En todos");
+
+        team.ask("¿Dónde se usa HEB-260?");
+
+        String again = ScriptedChatModel.lastMessageText(model.requests().get(1));
+        assertTrue(again.contains("EP11A, EP6"), again);
     }
 
     /** Lo que ha escrito el modelo no sale en ninguna excepción: acabaría en el log y en la traza. */
@@ -193,7 +391,7 @@ class TeamServiceTest {
     void aSaturatedModelIsRetried() {
         model.fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos")).answer(request -> plan());
 
-        assertTrue(assertTimeout(Duration.ofMillis(900), () -> team.ask("hola")).isEmpty());
+        assertTrue(assertTimeout(Duration.ofMillis(900), () -> team.ask("hola")).findings().isEmpty());
         assertEquals(3, model.requests().size());
     }
 
@@ -211,11 +409,11 @@ class TeamServiceTest {
             });
         }
         try (ExecutorService users = Executors.newFixedThreadPool(2)) {
-            Future<List<Finding>> a = users.submit(() -> team.ask("PREGUNTA-A"));
-            Future<List<Finding>> b = users.submit(() -> team.ask("PREGUNTA-B"));
+            Future<TeamAnswer> a = users.submit(() -> team.ask("PREGUNTA-A"));
+            Future<TeamAnswer> b = users.submit(() -> team.ask("PREGUNTA-B"));
 
-            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-A", "de PREGUNTA-A")), a.get());
-            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-B", "de PREGUNTA-B")), b.get());
+            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-A", "de PREGUNTA-A")), a.get().findings());
+            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-B", "de PREGUNTA-B")), b.get().findings());
         }
     }
 

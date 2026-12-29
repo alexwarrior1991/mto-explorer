@@ -4,6 +4,7 @@ package com.alejandro.mtoexplorer.repository.criteria;
 public enum CantileverField implements QueryField {
     EP("e.code"),
     TRACK("t.name"),
+    PROFILE_ID("p.profileId"),
     TYPE("c.type"),
     STEADY_ARM_TYPE("c.steadyArmType");
 

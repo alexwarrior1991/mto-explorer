@@ -1,10 +1,10 @@
 /**
  * Fase 9 (en curso). Un equipo de agentes que contesta preguntas sobre los maestros: un coordinador reparte
- * la pregunta entre los especialistas, cada uno con sus herramientas.
+ * la pregunta entre los especialistas, cada uno con sus herramientas, y un redactor une lo que encuentran.
  *
  * <pre>
- * TeamService → TeamWorkflow: Coordinator → Plan → ProfileSpecialist → SectioningSpecialist → CatalogSpecialist
- *                                                  (solo los que estén en el plan, de uno en uno)
+ * TeamService → TeamWorkflow: Coordinator → Plan → [ NextTask → un especialista → WriteDown ] → Writer
+ *                                                  (una vuelta por encargo del plan)       (si hay varios hallazgos)
  * </pre>
  *
  * <p>Un agente es una interfaz, como {@code MasterAssistant}, cuyo método lleva {@code @Agent}: además de

@@ -6,6 +6,7 @@ package com.alejandro.mtoexplorer.repository.criteria;
  */
 public enum InsulatorField implements QueryField {
     EP("e.code"),
+    NAME("i.name"),
     STATION("s.name"),
     TRACK("t.name"),
     CONNECTED_TRACK("ct.name"),

@@ -27,7 +27,6 @@ import java.time.temporal.ChronoUnit;
         toolHallucinationStrategy = ToolErrors.UnknownTool.class)
 public interface SectioningSpecialist {
 
-    /** @param plan de él solo ve su encargo ({@code plan.sectioning}), ni la pregunta ni lo de los demás */
     @SystemMessage("""
             Eres el especialista en seccionamiento de un equipo que contesta preguntas sobre los maestros
             de infraestructura ferroviaria (catenaria) de MTO. Recibes un encargo y devuelves, en español,
@@ -42,6 +41,8 @@ public interface SectioningSpecialist {
 
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
+            - Para un seccionador o un aislador concreto, búscalo por su nombre (where = NAME). No digas que no
+              tiene poste, vía o estación si no has visto su fila.
             - Nunca cuentes filas tú: para "cuántos" usa las herramientas de contar.
             - Las listas traen como mucho 30 filas. Da siempre el total y escribe todas las filas que
               contestan el encargo, sin saltarte ninguna. notShown son las que faltan: si es 0, la lista
@@ -56,14 +57,14 @@ public interface SectioningSpecialist {
               función) son de otros compañeros, y tus herramientas no los ven: no los busques y nunca
               digas que no hay. Contesta tu parte y escribe qué otra parte no es tuya.
             """)
-    @UserMessage("{plan.sectioning}")
+    @UserMessage("{briefing.text}")
     @Agent(description = "Seccionadores (dónde están, en qué poste, función y posición) y aisladores de sección con sus agujas: cuántos hay y cuáles",
-            outputKey = "sectioningFindings")
+            outputKey = "found")
     @ToolBox({PackageTools.class, SectioningQueryTools.class})
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(Plan plan);
+    String investigate(Briefing briefing);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {
