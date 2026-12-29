@@ -8,6 +8,7 @@ import dev.langchain4j.agentic.declarative.LoopAgent;
 import dev.langchain4j.agentic.declarative.Output;
 import dev.langchain4j.agentic.declarative.SequenceAgent;
 import dev.langchain4j.agentic.scope.AgenticScope;
+import dev.langchain4j.service.Result;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -15,8 +16,9 @@ import java.util.stream.Stream;
 
 /**
  * El flujo del equipo: el {@link Coordinator} hace el plan, los especialistas hacen sus encargos <b>de uno en
- * uno</b> y en el orden del plan, y el {@link Writer} une lo que han encontrado. Aquí no hay modelo: quién va
- * detrás de quién lo decide este código.
+ * uno</b> y en el orden del plan, y el {@link Writer} une lo que han encontrado. Después, {@link Check} compara la
+ * respuesta con los datos y, si no cuadra, el {@link Corrector} la escribe otra vez. Aquí no hay modelo: quién
+ * va detrás de quién lo decide este código.
  *
  * <p>Los agentes no se llaman entre ellos. Cada uno deja su resultado en el {@code AgenticScope} con el nombre
  * de su {@code outputKey}, y el que tenga un parámetro con ese nombre lo recibe. Un parámetro que nadie ha
@@ -25,18 +27,14 @@ import java.util.stream.Stream;
 public interface TeamWorkflow {
 
     @SequenceAgent(outputKey = "answer",
-            subAgents = {Coordinator.class, IfThereIsWork.class, IfThereIsSomethingToJoin.class})
+            subAgents = {Coordinator.class, IfThereIsWork.class, IfThereIsSomethingToJoin.class, Check.class,
+                    IfSomethingIsWrong.class})
     TeamAnswer run(String question);
 
-    /** El resultado de la secuencia, según lo que haya hecho falta. */
     @Output
-    static TeamAnswer answer(AgenticScope scope) {
+    static TeamAnswer answer(Review review, AgenticScope scope) {
         List<Finding> findings = findings(scope);
-        return switch (findings.size()) {
-            case 0 -> new TeamAnswer(TeamAnswer.OFF_TOPIC, findings);
-            case 1 -> new TeamAnswer(findings.getFirst().text(), findings);
-            default -> new TeamAnswer((String) scope.readState("text"), findings);
-        };
+        return new TeamAnswer(review.text(), findings.isEmpty() ? null : review.warning(), findings);
     }
 
     private static List<Finding> findings(AgenticScope scope) {
@@ -60,9 +58,11 @@ public interface TeamWorkflow {
         @ConditionalAgent(outputKey = "text", subAgents = Writer.class)
         String join(Plan plan);
 
+        /** O uno solo, si el especialista ha repetido el JSON de su herramienta en vez de contestar. */
         @ActivationCondition(Writer.class)
-        static boolean thereAreSeveral(Plan plan) {
-            return plan.tasks().size() > 1;
+        static boolean thereIsSomethingToWrite(AgenticScope scope) {
+            List<Finding> findings = findings(scope);
+            return findings.size() > 1 || findings.size() == 1 && FactCheck.isRaw(findings.getFirst().text());
         }
     }
 
@@ -114,7 +114,7 @@ public interface TeamWorkflow {
 
         @ConditionalAgent(outputKey = "found",
                 subAgents = {ProfileSpecialist.class, SectioningSpecialist.class, CatalogSpecialist.class})
-        String investigate(Briefing briefing);
+        Result<String> investigate(Briefing briefing);
 
         @ActivationCondition(ProfileSpecialist.class)
         static boolean isForProfiles(Briefing briefing) {
@@ -139,9 +139,50 @@ public interface TeamWorkflow {
         }
 
         @Agent(description = "Apunta lo que ha encontrado el especialista", outputKey = "findings")
-        public static List<Finding> writeDown(Briefing briefing, String found, AgenticScope scope) {
+        public static List<Finding> writeDown(Briefing briefing, Result<String> found, AgenticScope scope) {
             return Stream.concat(findings(scope).stream(),
-                    Stream.of(new Finding(briefing.specialist(), briefing.task(), found))).toList();
+                    Stream.of(Finding.of(briefing, found))).toList();
+        }
+    }
+
+    /**
+     * Comprueba la respuesta que haya: la del redactor o la del corrector ({@code text}) o, si no ha hecho falta
+     * ninguno, lo que ha contestado el único especialista.
+     */
+    final class Check {
+
+        private Check() {
+        }
+
+        @Agent(description = "Comprueba que lo que dice la respuesta está en los datos", outputKey = "review")
+        public static Review check(String question, AgenticScope scope) {
+            List<Finding> findings = findings(scope);
+            String text = findings.isEmpty() ? TeamAnswer.OFF_TOPIC
+                    : scope.readState("text", findings.getFirst().text());
+            return Review.of(question, text, findings);
+        }
+    }
+
+    interface IfSomethingIsWrong {
+
+        @ConditionalAgent(outputKey = "review", subAgents = Correction.class)
+        Review correct(Review review);
+
+        @ActivationCondition(Correction.class)
+        static boolean canBeCorrected(Review review) {
+            return review.canBeCorrected();
+        }
+    }
+
+    /** Aquí {@code maxIterations} sí es el límite que se quiere: lo que quede mal tras dos vueltas, se avisa. */
+    interface Correction {
+
+        @LoopAgent(outputKey = "review", maxIterations = 2, subAgents = {Corrector.class, Check.class})
+        Review work(Review review);
+
+        @ExitCondition(testExitAtLoopEnd = true, description = "todo lo que dice la respuesta está en los datos")
+        static boolean nothingToCorrect(Review review) {
+            return !review.canBeCorrected();
         }
     }
 }

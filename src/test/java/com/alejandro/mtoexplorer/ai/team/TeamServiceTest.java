@@ -32,6 +32,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -78,8 +79,10 @@ class TeamServiceTest {
         TeamAnswer answer = team.ask("¿Cuántos seccionadores hay en EP1?");
 
         assertEquals("Hay 2", answer.text());
-        assertEquals(List.of(new Finding(Specialist.SECTIONING, "¿Cuántos seccionadores hay en EP1?", "Hay 2")),
-                answer.findings());
+        Finding finding = answer.findings().getFirst();
+        assertEquals(Specialist.SECTIONING, finding.specialist());
+        assertEquals("¿Cuántos seccionadores hay en EP1?", finding.task());
+        assertEquals("Hay 2", finding.text());
         // El coordinador no tiene herramientas: no puede contestar él.
         assertTrue(model.requests().getFirst().toolSpecifications().isEmpty());
         assertEquals(3, model.requests().size());
@@ -93,8 +96,8 @@ class TeamServiceTest {
 
         TeamAnswer answer = team.ask("¿Qué vanos pasan de 60 m?");
 
-        assertEquals(List.of(new Finding(Specialist.PROFILES, "¿Qué vanos pasan de 60 m?", "¿Qué vanos pasan de 60 m?")),
-                answer.findings());
+        assertEquals("¿Qué vanos pasan de 60 m?", answer.text());
+        assertEquals("¿Qué vanos pasan de 60 m?", answer.findings().getFirst().task());
     }
 
     /** Con la pregunta entera, el de perfiles contestaba por los seccionadores: "no hay". Había nueve. */
@@ -160,6 +163,7 @@ class TeamServiceTest {
 
         assertEquals(TeamAnswer.OFF_TOPIC, answer.text());
         assertTrue(answer.findings().isEmpty());
+        assertNull(answer.warning());
         assertEquals(1, model.requests().size());
     }
 
@@ -251,6 +255,110 @@ class TeamServiceTest {
 
         assertEquals("1 y 2", assertTimeout(Duration.ofMillis(900), () -> team.ask("a y b")).text());
         assertEquals(6, model.requests().size());
+    }
+
+    // --- El verificador -----------------------------------------------------------------------------
+
+    /** El plan, la herramienta (en EP1 hay 2 seccionadores) y lo que cuenta de ella el especialista. */
+    private void theSpecialistSays(String text) {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "x")))
+                .callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}").answer(request -> text);
+    }
+
+    @Test
+    void anAnswerThatComesFromTheDataIsNotTouched() {
+        theSpecialistSays("En EP1 hay 2");
+
+        assertNull(team.ask("¿Cuántos seccionadores hay?").warning());
+        assertEquals(3, model.requests().size());
+    }
+
+    @Test
+    void anInventedFigureIsCorrectedWithTheData() {
+        theSpecialistSays("En EP1 hay 7");
+        model.answer(request -> "En EP1 hay 2");
+
+        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+
+        assertEquals("En EP1 hay 2", answer.text());
+        assertNull(answer.warning());
+        ChatRequest corrector = model.requests().getLast();
+        String message = ScriptedChatModel.lastMessageText(corrector);
+        for (String part : List.of("¿Cuántos seccionadores hay?", "En EP1 hay 7", "- 7\n", "\"total\" : 2")) {
+            assertTrue(message.contains(part), () -> "falta " + part + " en " + message);
+        }
+        assertTrue(corrector.toolSpecifications().isEmpty());
+    }
+
+    /** Dos intentos, y después se dice. Una respuesta dudosa sin aviso es peor que ninguna. */
+    @Test
+    void whatCannotBeCorrectedIsWarnedAbout() {
+        theSpecialistSays("En EP1 hay 7");
+        model.answer(request -> "En EP1 hay 8").answer(request -> "En EP1 hay 9");
+
+        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+
+        assertEquals("En EP1 hay 9", answer.text());
+        assertTrue(answer.warning().contains("9"), answer.warning());
+        assertEquals(5, model.requests().size());
+    }
+
+    /** Se compara con lo que devolvió la herramienta: el error del especialista ya está en lo que lee el redactor. */
+    @Test
+    void theWriterIsCheckedAgainstTheDataNotAgainstTheFindings() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "a"), assignment(Specialist.PROFILES, "b")))
+                .callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}").answer(request -> "Hay 7")
+                .callTool("countProfiles", "{\"by\": \"EP\", \"ep\": \"EP1\"}").answer(ScriptedChatModel::lastMessageText)
+                .answer(request -> "Hay 7").answer(request -> "Hay 2");
+
+        assertEquals("Hay 2", team.ask("a y b").text());
+    }
+
+    /** Sin datos con los que comparar no hay nada que corregir, solo que avisar. */
+    @Test
+    void anAnswerWithoutLookingAnythingUpIsWarnedAbout() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "x"))).answer(request -> "No hay ninguno");
+
+        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+
+        assertEquals("No hay ninguno", answer.text());
+        assertTrue(answer.warning().contains("ninguna consulta"), answer.warning());
+        assertEquals(2, model.requests().size());
+    }
+
+    /** Lo redacta el redactor. El corrector, con el modelo real, lo copiaba otra vez: 276 segundos para nada. */
+    @Test
+    void whatAToolReturnedIsWrittenIntoAnAnswer() {
+        theSpecialistRepeatsWhatTheToolSays();
+        model.answer(request -> "Hay 2");
+
+        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+
+        assertEquals("Hay 2", answer.text());
+        assertNull(answer.warning());
+    }
+
+    @Test
+    void whatNobodyWritesIsWarnedAbout() {
+        theSpecialistRepeatsWhatTheToolSays();
+        model.answer(request -> "{ \"total\" : 2 }");
+
+        assertTrue(team.ask("¿Cuántos seccionadores hay?").warning().contains("sin redactar"));
+        assertEquals(4, model.requests().size());
+    }
+
+    private void theSpecialistRepeatsWhatTheToolSays() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "x")))
+                .callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}")
+                .answer(ScriptedChatModel::lastMessageText);
+    }
+
+    @Test
+    void aSaturatedCorrectorIsRetried() {
+        theSpecialistSays("Hay 7");
+        model.fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos")).answer(request -> "Hay 2");
+
+        assertEquals("Hay 2", assertTimeout(Duration.ofMillis(900), () -> team.ask("¿Cuántos hay?")).text());
     }
 
     // --- El plan ------------------------------------------------------------------------------------
@@ -412,8 +520,8 @@ class TeamServiceTest {
             Future<TeamAnswer> a = users.submit(() -> team.ask("PREGUNTA-A"));
             Future<TeamAnswer> b = users.submit(() -> team.ask("PREGUNTA-B"));
 
-            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-A", "de PREGUNTA-A")), a.get().findings());
-            assertEquals(List.of(new Finding(Specialist.PROFILES, "PREGUNTA-B", "de PREGUNTA-B")), b.get().findings());
+            assertEquals("de PREGUNTA-A", a.get().text());
+            assertEquals("de PREGUNTA-B", b.get().text());
         }
     }
 

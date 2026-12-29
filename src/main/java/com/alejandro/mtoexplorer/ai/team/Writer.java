@@ -16,8 +16,9 @@ import java.util.List;
  * El redactor: une en una respuesta lo que han encontrado los especialistas. No tiene herramientas, así que lo
  * que no esté en {@code findings} no puede saberlo.
  *
- * <p>Solo trabaja si hay más de un hallazgo ({@link TeamWorkflow}). Con uno solo, lo que hace es copiarlo: con
- * una lista larga tarda tanto como el especialista, y cada cifra copiada es una que se puede copiar mal.
+ * <p>Solo trabaja si hay más de un hallazgo, o si el que hay está sin redactar ({@link TeamWorkflow}). Con uno,
+ * lo que hace es copiarlo: con una lista larga tarda tanto como el especialista, y cada cifra copiada es una
+ * que se puede copiar mal.
  */
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class)
 public interface Writer {

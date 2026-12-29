@@ -5,10 +5,12 @@ import java.util.List;
 /**
  * La respuesta del equipo.
  *
+ * @param warning  por qué no fiarse del todo de {@code text}: algo que dice no está en los datos y no se ha
+ *                 podido corregir, o no se ha consultado nada. Null si está comprobada
  * @param findings lo que ha encontrado cada especialista, en el orden en que han trabajado: de ahí sale
  *                 {@code text}. Vacía si la pregunta no va de estos datos
  */
-public record TeamAnswer(String text, List<Finding> findings) {
+public record TeamAnswer(String text, String warning, List<Finding> findings) {
 
     /** La escribe Java: para decir que no, no hace falta un modelo. */
     static final String OFF_TOPIC = "Solo contesto preguntas sobre los maestros de infraestructura: paquetes, vías "

@@ -90,6 +90,14 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   escrito: el nombre importa (`usesPrevious` va tras `task`). Un especialista nuevo: un valor en `Specialist`,
   su sitio y su condición en `TeamWorkflow.WhoeverItIsFor` y su línea en las instrucciones del `Coordinator`. Un
   cambio en las instrucciones se prueba con el modelo real: los tests no saben si reparte o redacta bien.
+  El **verificador** es Java, no un modelo: `FactCheck` busca cada cifra, PK, vía y código de la respuesta en lo
+  que devolvieron las herramientas (`Finding.data`; por eso un especialista devuelve `Result<String>`), nunca en
+  los hallazgos, que los ha escrito un modelo. Mira que el dato esté, no que esté bien colocado, ni lo que
+  falta. Si algo no está, `Corrector` la escribe otra vez, dos vueltas como mucho, y lo que siga mal, o lo que
+  no cabe en el contexto del modelo (`Review.MAX_DATA`), sale en `TeamAnswer.warning`. Un JSON sin redactar va
+  al `Writer`: el corrector lo copiaba otra vez. Un aviso falso también es un error: antes de endurecer una
+  regla, se pasa por respuestas reales. En una plantilla Qute, un campo de un record no se puede llamar `raw` ni
+  `safe`: existen en cualquier valor y lo tapan sin avisar.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

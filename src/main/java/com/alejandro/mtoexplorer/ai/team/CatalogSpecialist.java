@@ -5,6 +5,7 @@ import com.alejandro.mtoexplorer.ai.tools.ToolErrors;
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.exception.NonRetriableException;
 import dev.langchain4j.exception.RetriableException;
+import dev.langchain4j.service.Result;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.tool.ToolErrorContext;
@@ -65,7 +66,7 @@ public interface CatalogSpecialist {
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(Briefing briefing);
+    Result<String> investigate(Briefing briefing);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {

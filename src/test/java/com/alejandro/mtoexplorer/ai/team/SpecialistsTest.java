@@ -84,9 +84,9 @@ class SpecialistsTest {
 
     private String ask(Who who, String task) {
         return switch (who) {
-            case PROFILES -> profiles.investigate(Briefing.of(Specialist.PROFILES, task));
-            case SECTIONING -> sectioning.investigate(Briefing.of(Specialist.SECTIONING, task));
-            case CATALOG -> catalog.investigate(Briefing.of(Specialist.CATALOG, task));
+            case PROFILES -> profiles.investigate(Briefing.of(Specialist.PROFILES, task)).content();
+            case SECTIONING -> sectioning.investigate(Briefing.of(Specialist.SECTIONING, task)).content();
+            case CATALOG -> catalog.investigate(Briefing.of(Specialist.CATALOG, task)).content();
         };
     }
 

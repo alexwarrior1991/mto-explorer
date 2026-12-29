@@ -8,6 +8,7 @@ import com.alejandro.mtoexplorer.ai.tools.ToolErrors;
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.exception.NonRetriableException;
 import dev.langchain4j.exception.RetriableException;
+import dev.langchain4j.service.Result;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.tool.ToolErrorContext;
@@ -27,6 +28,9 @@ import java.time.temporal.ChronoUnit;
  * <p>Tiene {@code @Retry} y no {@code @Bulkhead} ni {@code @CircuitBreaker}: un tropiezo pasajero no debe
  * tirar lo que ya han hecho los demás, así que se reintenta aquí; pero cuántas preguntas se atienden a la
  * vez, y cuándo dejar de intentarlo, se decide una vez por pregunta, a la entrada del equipo.
+ *
+ * <p>Devuelve un {@link Result} y no un texto: trae además lo que contestó cada herramienta, y con eso se
+ * comprueba la respuesta ({@link FactCheck}).
  */
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class,
         toolHallucinationStrategy = ToolErrors.UnknownTool.class)
@@ -72,7 +76,7 @@ public interface ProfileSpecialist {
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(Briefing briefing);
+    Result<String> investigate(Briefing briefing);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {
