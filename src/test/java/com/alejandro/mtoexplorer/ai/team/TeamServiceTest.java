@@ -6,12 +6,16 @@ import dev.langchain4j.agentic.agent.AgentInvocationException;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.guardrail.OutputGuardrailException;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.json.JsonArraySchema;
+import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
+import dev.langchain4j.service.output.JsonSchemas;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
@@ -52,7 +56,7 @@ class TeamServiceTest {
     }
 
     private static String plan(String... assignments) {
-        return "{\"assignments\": [" + String.join(", ", assignments) + "]}";
+        return "{\"offTopic\": %s, \"assignments\": [%s]}".formatted(assignments.length == 0, String.join(", ", assignments));
     }
 
     @Test
@@ -115,20 +119,28 @@ class TeamServiceTest {
         assertEquals(2, model.requests().size());
     }
 
-    /** {@code {}} es lo que contesta el modelo real. */
-    @ParameterizedTest
-    @ValueSource(strings = {"{\"assignments\": []}", "{}"})
-    void aQuestionAboutSomethingElseBothersNobody(String nobody) {
-        model.answer(request -> nobody);
+    @Test
+    void aQuestionAboutSomethingElseBothersNobody() {
+        model.answer(request -> plan());
 
         assertTrue(team.ask("¿Qué tiempo hace?").isEmpty());
         assertEquals(1, model.requests().size());
     }
 
+    /** Con algo opcional en el esquema, el modelo real contestó {@code {}} a una pregunta buena. Y el orden importa. */
+    @Test
+    void theSchemaLeavesNothingOptional() {
+        JsonObjectSchema plan = (JsonObjectSchema) JsonSchemas.jsonSchemaFrom(Plan.class).orElseThrow().rootElement();
+        assertEquals(List.of("offTopic", "assignments"), plan.required());
+        assertEquals(List.of("offTopic", "assignments"), List.copyOf(plan.properties().keySet()));
+        JsonObjectSchema assignment = (JsonObjectSchema) ((JsonArraySchema) plan.properties().get("assignments")).items();
+        assertEquals(List.of("specialist", "task"), assignment.required());
+    }
+
     // --- El plan no vale --------------------------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(strings = {"Hay SECRETO postes", "", "{\"assignments\": [{\"specialist\": \"POSTES\", \"task\": \"x\"}]}",
+    @ValueSource(strings = {"Hay SECRETO postes", "", "{}", "{\"offTopic\": false, \"assignments\": []}", "{\"assignments\": [{\"specialist\": \"POSTES\", \"task\": \"x\"}]}",
             "{\"assignments\": [{\"specialist\": \"CATALOG\", \"task\": \" \"}]}", "{\"assignments\": [{\"task\": \"x\"}]}"})
     void aBadPlanIsAskedAgain(String bad) {
         model.answer(request -> bad)
@@ -138,6 +150,23 @@ class TeamServiceTest {
         assertEquals("Punto fijo", team.ask("¿Qué es MP?").getFirst().text());
         // Al repetir, el modelo sigue teniendo la pregunta.
         assertTrue(model.requests().get(1).messages().toString().contains("¿Qué es MP?"));
+    }
+
+    /** Añadir o quitar un paquete cambia la respuesta sin que se note. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "¿Qué cimentaciones hay?        | ¿Qué cimentaciones hay en EP6?       | false",
+            "¿Qué cimentaciones hay en EP6? | ¿Qué cimentaciones hay?              | false",
+            "Compara EP6 con EP7            | ¿Cuántos perfiles hay en EP6?        | false",
+            "¿Cuántas vías tiene EP11A?     | ¿Cuántas vías tiene EP11B?           | false",
+            "¿Cuántas vías tiene ep 11a?    | ¿Cuántas vías tiene EP11A?           | true",
+            "Vías de los EP 4, 5 y 6        | ¿Cuántas vías tienen EP4, EP5 y EP6? | true"})
+    void thePackagesOfTheTasksAreTheOnesInTheQuestion(String question, String task, boolean valid) {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, task)))
+                .answer(request -> valid ? "de los especialistas" : plan(assignment(Specialist.PROFILES, question)))
+                .answer(request -> "de los especialistas");
+
+        assertEquals(valid ? task : question, team.ask(question).getFirst().task());
     }
 
     /** Lo que ha escrito el modelo no sale en ninguna excepción: acabaría en el log y en la traza. */

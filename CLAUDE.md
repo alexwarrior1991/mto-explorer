@@ -71,11 +71,14 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   (`LovFamily`), nunca con la columna `EPS` del catálogo.
   El **flujo** es `TeamWorkflow`: el `Coordinator` (sin herramientas) devuelve un `Plan`, y cada especialista
   recibe `Plan plan` y ve solo su encargo (`@UserMessage("{plan.profiles}")`). Cada especialista va en **su**
-  `@ConditionalAgent`: varios en uno se lanzan en paralelo y en hilos ajenos a Quarkus. Lo que devuelve un
-  modelo como objeto lleva su `@OutputGuardrails` (`PlanGuardrail`), que pide otro sin citar la respuesta; es una
-  lista de cosas y no un campo por cosa, porque un modelo rellena los campos que sobran («no aplica»). Un
-  especialista nuevo: un valor en `Specialist`, su método en `Plan`, su paso en `TeamWorkflow`, su clave en
-  `TeamService` y su línea en las instrucciones del `Coordinator`.
+  `@ConditionalAgent`: varios en uno se lanzan en paralelo y en hilos ajenos a Quarkus. Lo que un modelo
+  devuelve como objeto lleva `@OutputGuardrails`, que pide otro sin citar la respuesta; `PlanGuardrail`
+  comprueba además que los encargos nombran los mismos paquetes que la pregunta. Es una lista de cosas y no un
+  campo por cosa, porque un modelo rellena los campos que sobran («no aplica»). Cada campo lleva
+  `@JsonProperty(required = true)`, y no contestar tiene que decirse (`offTopic`): un `{}` o una lista vacía son
+  la salida fácil, y el modelo la usa. Un especialista nuevo: un valor en `Specialist`, su método en `Plan`, su
+  paso en `TeamWorkflow`, su clave en `TeamService` y su línea en las instrucciones del `Coordinator`. Un cambio
+  en esas instrucciones se prueba con el modelo real: los tests no saben si reparte bien.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la

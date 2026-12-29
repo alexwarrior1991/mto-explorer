@@ -189,6 +189,10 @@ class QueryToolsTest {
             assertEquals(2, sectioning.listDisconnectors("EP1", track, DisconnectorField.TRACK, "TRACK 1").total());
         }
         assertEquals(1, sectioning.listSectionInsulators("EP1", null, InsulatorField.TRACK, "TRACK 2").total());
+        // Ni un "TRACK 1: 1" junto al total, que es lo que leería.
+        assertEquals(List.of(new ValueCount("TRACK 1", 2)),
+                sectioning.countDisconnectors(DisconnectorField.TRACK, "EP1", "TRACK 1", null, null).values());
+        assertEquals(2, sectioning.countDisconnectors(DisconnectorField.TRACK, "EP1", null, null, null).values().size());
         // Una vía dentro de otra sí es un filtro: de los que tocan TRACK 1, los que maniobran TRACK 2.
         assertEquals("NS-01", sectioning.listDisconnectors("EP1", "TRACK 1", DisconnectorField.TRACK, "TRACK 2")
                 .first().getFirst().name());

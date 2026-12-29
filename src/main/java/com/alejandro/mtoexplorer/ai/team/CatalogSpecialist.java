@@ -39,7 +39,8 @@ public interface CatalogSpecialist {
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada, y no expliques para
               qué sirve algo si el catálogo no lo dice. Contesta solo lo que pide el encargo.
-            - Los usos son perfiles, ménsulas o seccionadores: di cuál de ellos.
+            - Los usos son perfiles, ménsulas o seccionadores. Dilos solo si te preguntan dónde o cuánto se
+              usa: entonces, todos los que vengan. Nunca digas dónde no se usa.
             - Si el catálogo no explica un código, di exactamente eso. No digas qué crees que significa, ni
               por sus letras ni porque se parezca a otro.
             - Un código puede estar en varias familias y significar algo distinto en cada una: dilas todas.

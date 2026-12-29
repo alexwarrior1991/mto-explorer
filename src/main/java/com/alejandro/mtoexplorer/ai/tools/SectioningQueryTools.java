@@ -50,7 +50,8 @@ public class SectioningQueryTools {
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
         required("by", by);
         FieldSearch<DisconnectorField> search = search(ep, track, where, value);
-        return CountFacts.of(await(() -> sectioning.countDisconnectors(by, search)));
+        return inTheTrack(by == DisconnectorField.TRACK, search,
+                CountFacts.of(await(() -> sectioning.countDisconnectors(by, search))));
     }
 
     @Tool("La lista de seccionadores, con su estación, sus vías, su función y el poste en el que está cada uno (PROFILE_ID, PK y tipo de poste): para saber esos datos no hace falta filtrar por ellos. Devuelve el total y los "
@@ -73,7 +74,8 @@ public class SectioningQueryTools {
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
         required("by", by);
         FieldSearch<InsulatorField> search = search(ep, track, where, value);
-        return CountFacts.of(await(() -> sectioning.countSectionInsulators(by, search)));
+        return inTheTrack(by == InsulatorField.TRACK, search,
+                CountFacts.of(await(() -> sectioning.countSectionInsulators(by, search))));
     }
 
     @Tool("La lista de aisladores de sección, con sus vías, su tipo de instalación y sus agujas (código, PK y tangente): para saber esos datos no hace falta filtrar por ellos. Devuelve el total y los "
@@ -85,6 +87,17 @@ public class SectioningQueryTools {
             @P(value = "el valor exacto que tiene ese campo; (sin dato) para los que no lo tienen", required = false) String value) {
         FieldSearch<InsulatorField> search = search(ep, track, where, value);
         return InsulatorMatches.of(await(() -> sectioning.sectionInsulatorsWith(search, MAX_ROWS)));
+    }
+
+    /**
+     * Repartir por vía lo que hay en una vía: todo es de esa. El reparto de verdad (7 la maniobran y 2 solo la
+     * conectan) puso un "TRACK 2: 7" junto al total, 9, y el modelo real contestó 7. Quién la maniobra y quién
+     * la conecta se ve en la lista.
+     */
+    private static CountFacts inTheTrack(boolean byTrack, FieldSearch<?> search, CountFacts found) {
+        return byTrack && search.track() != null && found.total() > 0
+                ? new CountFacts(found.total(), List.of(new ValueCount(search.track(), found.total())), 0)
+                : found;
     }
 
     /**

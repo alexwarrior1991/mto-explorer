@@ -1,5 +1,6 @@
 package com.alejandro.mtoexplorer.ai.team;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.langchain4j.model.output.structured.Description;
 
 import java.util.List;
@@ -13,22 +14,29 @@ import java.util.stream.Collectors;
  * campos que tiene delante ("no aplica", "ninguno"), y eso sería un encargo. En una lista, el que no hace
  * falta no está.
  *
- * @param assignments vacía si la pregunta no va de estos datos. El modelo real no manda una lista vacía, sino
- *                    un objeto vacío: es lo mismo
+ * <p>{@code offTopic} está para que no contestar cueste algo. Sin él, un plan sin encargos quería decir "la
+ * pregunta no va de estos datos", y el modelo real lo usaba para acabar antes: contestó una lista vacía a "¿Qué
+ * significa la función LoadB/IO?". Va el primero porque un modelo escribe en orden: lo decide antes de llegar a
+ * la lista. Y {@code required} porque en el esquema todo es opcional si no se dice, y un objeto vacío valía.
+ *
+ * @param offTopic    solo entonces puede no haber encargos: lo comprueba {@link PlanGuardrail}
+ * @param assignments los encargos
  */
-public record Plan(@Description("un encargo por cada especialista que haga falta") List<Assignment> assignments) {
-
-    public Plan {
-        assignments = assignments == null ? List.of() : assignments;
-    }
+public record Plan(
+        @JsonProperty(required = true)
+        @Description("true solo si la pregunta no habla de catenaria, ni de códigos, ni de paquetes, vías o estaciones")
+        boolean offTopic,
+        @JsonProperty(required = true) @Description("un encargo por cada especialista que haga falta")
+        List<Assignment> assignments) {
 
     public record Assignment(
-            @Description("quién lo hace") Specialist specialist,
+            @JsonProperty(required = true) @Description("quién lo hace") Specialist specialist,
+            @JsonProperty(required = true)
             @Description("qué tiene que averiguar, en una frase completa que se entienda sola") String task) {
     }
 
     public static Plan of(Specialist specialist, String task) {
-        return new Plan(List.of(new Assignment(specialist, task)));
+        return new Plan(false, List.of(new Assignment(specialist, task)));
     }
 
     public boolean needs(Specialist specialist) {
