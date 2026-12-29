@@ -87,8 +87,20 @@ public class SectioningQueryTools {
         return InsulatorMatches.of(await(() -> sectioning.sectionInsulatorsWith(search, MAX_ROWS)));
     }
 
+    /**
+     * Filtrar por TRACK es lo mismo que dar la vía en {@code track}, y se busca igual: las que la maniobran y
+     * las que la conectan. Como filtro sería solo la que maniobran, y el modelo real, que mandó la vía en los
+     * dos sitios, contestó 7 seccionadores donde hay 9.
+     */
     private static <F extends QueryField> FieldSearch<F> search(String ep, String track, F where, String value) {
-        return new FieldSearch<>(blankToNull(code(ep)), blankToNull(track), where, blankToNull(value));
+        String place = blankToNull(track);
+        String wanted = blankToNull(value);
+        boolean isTrack = where == DisconnectorField.TRACK || where == InsulatorField.TRACK;
+        if (isTrack && wanted != null && !wanted.equalsIgnoreCase(ValueCount.NO_VALUE)
+                && (place == null || place.equalsIgnoreCase(wanted))) {
+            return new FieldSearch<>(blankToNull(code(ep)), place == null ? wanted : place, null, null);
+        }
+        return new FieldSearch<>(blankToNull(code(ep)), place, where, wanted);
     }
 
     // --- Lo que recibe el modelo ----------------------------------------------------------------

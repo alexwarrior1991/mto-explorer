@@ -26,7 +26,7 @@ import java.time.temporal.ChronoUnit;
         toolHallucinationStrategy = ToolErrors.UnknownTool.class)
 public interface CatalogSpecialist {
 
-    /** @param task qué tiene que averiguar, con todo lo necesario: no ve la conversación */
+    /** @param plan de él solo ve su encargo ({@code plan.catalog}), ni la pregunta ni lo de los demás */
     @SystemMessage("""
             Eres el especialista en el catálogo de códigos de un equipo que contesta preguntas sobre los
             maestros de infraestructura ferroviaria (catenaria) de MTO. Recibes un encargo y devuelves, en
@@ -56,14 +56,14 @@ public interface CatalogSpecialist {
               tus herramientas no los ven: nunca digas que no hay. Contesta tu parte y escribe qué otra
               parte no es tuya.
             """)
-    @UserMessage("{task}")
+    @UserMessage("{plan.catalog}")
     @Agent(description = "El catálogo de códigos: qué significa un código, qué códigos hay de cada familia y cuántas veces se usa cada uno en cada paquete",
             outputKey = "catalogFindings")
     @ToolBox(CatalogTools.class)
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(String task);
+    String investigate(Plan plan);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {

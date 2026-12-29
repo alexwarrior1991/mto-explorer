@@ -27,7 +27,7 @@ import java.time.temporal.ChronoUnit;
         toolHallucinationStrategy = ToolErrors.UnknownTool.class)
 public interface SectioningSpecialist {
 
-    /** @param task qué tiene que averiguar, con todo lo necesario: no ve la conversación */
+    /** @param plan de él solo ve su encargo ({@code plan.sectioning}), ni la pregunta ni lo de los demás */
     @SystemMessage("""
             Eres el especialista en seccionamiento de un equipo que contesta preguntas sobre los maestros
             de infraestructura ferroviaria (catenaria) de MTO. Recibes un encargo y devuelves, en español,
@@ -56,14 +56,14 @@ public interface SectioningSpecialist {
               función) son de otros compañeros, y tus herramientas no los ven: no los busques y nunca
               digas que no hay. Contesta tu parte y escribe qué otra parte no es tuya.
             """)
-    @UserMessage("{task}")
+    @UserMessage("{plan.sectioning}")
     @Agent(description = "Seccionadores (dónde están, en qué poste, función y posición) y aisladores de sección con sus agujas: cuántos hay y cuáles",
             outputKey = "sectioningFindings")
     @ToolBox({PackageTools.class, SectioningQueryTools.class})
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(String task);
+    String investigate(Plan plan);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {

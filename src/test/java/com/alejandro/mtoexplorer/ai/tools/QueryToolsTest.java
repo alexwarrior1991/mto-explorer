@@ -181,6 +181,21 @@ class QueryToolsTest {
                 () -> sectioning.listDisconnectors("EP99", null, null, null));
     }
 
+    /** El modelo real repite la vía como filtro: no puede cambiar la cuenta. */
+    @Test
+    void filteringByTrackIsLookingInTheTrack() {
+        for (String track : new String[]{null, "TRACK 1"}) {
+            assertEquals(2, sectioning.countDisconnectors(DisconnectorField.TRACK, "EP1", track, DisconnectorField.TRACK, "TRACK 1").total());
+            assertEquals(2, sectioning.listDisconnectors("EP1", track, DisconnectorField.TRACK, "TRACK 1").total());
+        }
+        assertEquals(1, sectioning.listSectionInsulators("EP1", null, InsulatorField.TRACK, "TRACK 2").total());
+        // Una vía dentro de otra sí es un filtro: de los que tocan TRACK 1, los que maniobran TRACK 2.
+        assertEquals("NS-01", sectioning.listDisconnectors("EP1", "TRACK 1", DisconnectorField.TRACK, "TRACK 2")
+                .first().getFirst().name());
+        assertThrows(ResourceNotFoundException.class,
+                () -> sectioning.listDisconnectors("EP1", null, DisconnectorField.TRACK, "TRACK 9"));
+    }
+
     /** Dos agujas en un aislador: sigue siendo un aislador. */
     @Test
     void insulatorsComeWithTheirSwitches() {
@@ -338,7 +353,7 @@ class QueryToolsTest {
     @EnumSource
     void everyInsulatorFieldWorks(InsulatorField field) {
         assertEquals(2, sectioning.countSectionInsulators(field, "EP1", null, null, null).total());
-        assertNone(() -> sectioning.countSectionInsulators(InsulatorField.EP, null, null, field, "x"));
+        assertNone(() -> sectioning.countSectionInsulators(InsulatorField.EP, null, "TRACK 1", field, "x"));
         assertNone(() -> sectioning.listSectionInsulators(null, "TRACK 1", field, "x"));
     }
 

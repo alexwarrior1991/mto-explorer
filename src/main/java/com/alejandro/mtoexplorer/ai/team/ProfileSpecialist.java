@@ -33,10 +33,10 @@ import java.time.temporal.ChronoUnit;
 public interface ProfileSpecialist {
 
     /**
-     * Sin llaves en el {@code @SystemMessage}: es una plantilla Qute. Las que lleve {@code task} no
+     * Sin llaves en el {@code @SystemMessage}: es una plantilla Qute. Las que lleve el encargo no
      * importan: es un valor, no parte de la plantilla.
      *
-     * @param task qué tiene que averiguar, con todo lo necesario: no ve la conversación
+     * @param plan de él solo ve su encargo ({@code plan.profiles}), ni la pregunta ni lo de los demás
      */
     @SystemMessage("""
             Eres el especialista en perfiles de un equipo que contesta preguntas sobre los maestros de
@@ -67,14 +67,14 @@ public interface ProfileSpecialist {
               escribe qué otra parte no es tuya. Un perfil con un código de seccionamiento no es un
               seccionador.
             """)
-    @UserMessage("{task}")
+    @UserMessage("{plan.profiles}")
     @Agent(description = "Paquetes, vías, perfiles (postes y pórticos), vanos y ménsulas: cuántos hay, cuáles y sus medidas",
             outputKey = "profileFindings")
     @ToolBox({PackageTools.class, ProfileTools.class, ProfileQueryTools.class, CantileverQueryTools.class})
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)
-    String investigate(String task);
+    String investigate(Plan plan);
 
     @HandleToolExecutionError
     static String toolFailed(Throwable error) {
