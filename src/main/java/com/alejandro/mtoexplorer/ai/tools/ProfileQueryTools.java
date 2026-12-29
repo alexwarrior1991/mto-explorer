@@ -18,6 +18,7 @@ import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.MAX_ROWS;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.code;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.missing;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 
 /**
@@ -77,10 +78,14 @@ public class ProfileQueryTools {
 
     // --- Lo que recibe el modelo ----------------------------------------------------------------
 
-    /** {@code total} son todos los que cumplen la búsqueda; {@code first}, como mucho {@link ToolSupport#MAX_ROWS}. */
-    public record ProfileMatches(long total, List<ProfileMatch> first) {
+    /**
+     * {@code total} son todos los que cumplen la búsqueda; {@code first}, como mucho {@link ToolSupport#MAX_ROWS}, y
+     * {@code notShown}, cuántas filas faltan.
+     */
+    public record ProfileMatches(long total, long notShown, List<ProfileMatch> first) {
         static ProfileMatches of(Page<Profile> page) {
-            return new ProfileMatches(page.total(), page.items().stream().map(ProfileMatch::of).toList());
+            return new ProfileMatches(page.total(), missing(page.total(), page.items()),
+                    page.items().stream().map(ProfileMatch::of).toList());
         }
     }
 

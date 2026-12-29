@@ -6,6 +6,7 @@ import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
@@ -14,6 +15,14 @@ final class ToolSupport {
 
     /** Cuántas filas devuelve como mucho una búsqueda: cada una gasta contexto del modelo. */
     static final int MAX_ROWS = 30;
+
+    /**
+     * Cuántas filas faltan en una lista. Se dice aunque sea 0: con solo el total y las filas, el modelo real
+     * mandó una lista completa de once con el aviso "la lista no está completa".
+     */
+    static long missing(long total, List<?> rows) {
+        return total - rows.size();
+    }
 
     private ToolSupport() {
     }

@@ -127,8 +127,8 @@ class SpecialistsTest {
                 ask(Who.SECTIONING, "Seccionadores de TRACK 1 de EP1 y en qué tipo de poste están"));
 
         assertEquals(2, list.get("total").asInt());
-        assertEquals("HEB-200", list.at("/first/0/pole/poleType").asText());
-        assertTrue(list.at("/first/1/pole").isNull());
+        assertEquals("HEB-200", list.at("/first/0/poleType").asText());
+        assertEquals("(sin poste)", list.at("/first/1/poleType").asText());
     }
 
     @Test

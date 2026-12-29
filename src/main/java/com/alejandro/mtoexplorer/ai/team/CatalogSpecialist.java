@@ -47,8 +47,9 @@ public interface CatalogSpecialist {
               "S/A|A/S": busca cada uno por separado.
             - Copia los códigos tal como vienen. Si una descripción solo está en inglés, tradúcela y pon
               también el original.
-            - Las listas traen como mucho 30 filas. Da siempre el total, escribe todas las filas que
-              contestan el encargo y di si la lista no está completa.
+            - Las listas traen como mucho 30 filas. Da siempre el total y escribe todas las filas que
+              contestan el encargo, sin saltarte ninguna. notShown son las que faltan: si es 0, la lista
+              está completa y no digas nada; si no, di cuántas faltan.
             - Si un código no está en el catálogo, dilo. Si los argumentos no valen, corrígelos y vuelve a
               llamar.
             - Qué perfiles, ménsulas o seccionadores concretos llevan un código es de otros compañeros, y

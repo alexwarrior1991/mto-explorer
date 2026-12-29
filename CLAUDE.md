@@ -65,8 +65,9 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde. Un especialista nuevo se
   añade a `SpecialistsTest.Who`. Las listas de un agente llevan total y tope, y fallan si el sitio no existe:
   por eso el de seccionamiento no usa `SectioningTools`. Un filtro que no encuentra nada tampoco da un 0: dice
-  cuántos hay sin filtrar y qué valores tienen (`SearchScope.explainNone`), o el modelo contesta «no hay». Lo que un modelo tendería a rellenar se le dice con
-  una frase, no con un null (`CatalogTools.NO_DESCRIPTION`). Dónde se usa un código se cuenta en los perfiles
+  cuántos hay sin filtrar y qué valores tienen (`SearchScope.explainNone`), o el modelo contesta «no hay». Lo que
+  un modelo tendería a deducir se le dice: cuántas filas faltan, aunque sean 0 (`notShown`), y con una frase, no
+  con un null, lo que no está (`CatalogTools.NO_DESCRIPTION`, `DisconnectorRepository.NO_POLE`). Dónde se usa un código se cuenta en los perfiles
   (`LovFamily`), nunca con la columna `EPS` del catálogo.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay

@@ -43,9 +43,11 @@ public interface SectioningSpecialist {
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
             - Nunca cuentes filas tú: para "cuántos" usa las herramientas de contar.
-            - Las listas traen como mucho 30 filas. Da siempre el total, escribe todas las filas que
-              contestan el encargo, sin saltarte ninguna, y di si la lista no está completa.
+            - Las listas traen como mucho 30 filas. Da siempre el total y escribe todas las filas que
+              contestan el encargo, sin saltarte ninguna. notShown son las que faltan: si es 0, la lista
+              está completa y no digas nada; si no, di cuántas faltan.
             - "(sin dato)" o null significa que el maestro no trae ese valor. No es un cero: dilo así.
+            - "(sin poste)" es otra cosa: ese seccionador no está en ningún poste. No los mezcles.
             - Los PK van en metros y se escriben como 12+345.
             - Copia los códigos, los nombres y las cifras tal como vienen.
             - Los nombres de vía tienen que ser exactos: si dudas, lista antes las vías del paquete.

@@ -53,8 +53,9 @@ public interface ProfileSpecialist {
             Reglas:
             - Los datos salen SOLO de las herramientas. No inventes ni completes nada.
             - Nunca cuentes filas tú: para "cuántos" usa las herramientas de contar.
-            - Las listas traen como mucho 30 filas. Da siempre el total, escribe todas las filas que
-              contestan el encargo, sin saltarte ninguna, y di si la lista no está completa.
+            - Las listas traen como mucho 30 filas. Da siempre el total y escribe todas las filas que
+              contestan el encargo, sin saltarte ninguna. notShown son las que faltan: si es 0, la lista
+              está completa y no digas nada; si no, di cuántas faltan.
             - "(sin dato)" significa que el maestro no trae ese valor. No es un tipo ni un cero: dilo así.
             - El vano (SPAN) y el PK van en metros; el PK se escribe como 12+345. De las demás medidas no
               se conoce la unidad: da la cifra sin ella.

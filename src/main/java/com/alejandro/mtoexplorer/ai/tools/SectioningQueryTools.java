@@ -9,6 +9,7 @@ import com.alejandro.mtoexplorer.repository.criteria.DisconnectorField;
 import com.alejandro.mtoexplorer.repository.criteria.FieldSearch;
 import com.alejandro.mtoexplorer.repository.criteria.InsulatorField;
 import com.alejandro.mtoexplorer.repository.criteria.QueryField;
+import com.alejandro.mtoexplorer.repository.projection.ValueCount;
 import com.alejandro.mtoexplorer.service.SectioningService;
 import com.alejandro.mtoexplorer.service.model.Page;
 import dev.langchain4j.agent.tool.P;
@@ -21,6 +22,7 @@ import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.MAX_ROWS;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.code;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.missing;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.trackName;
 
@@ -91,26 +93,39 @@ public class SectioningQueryTools {
 
     // --- Lo que recibe el modelo ----------------------------------------------------------------
 
-    /** {@code total} son todos los que cumplen la búsqueda; {@code first}, como mucho {@link ToolSupport#MAX_ROWS}. */
-    public record DisconnectorMatches(long total, List<DisconnectorMatch> first) {
+    /**
+     * {@code total} son todos los que cumplen la búsqueda; {@code first}, como mucho {@link ToolSupport#MAX_ROWS}, y
+     * {@code notShown}, cuántas filas faltan.
+     */
+    public record DisconnectorMatches(long total, long notShown, List<DisconnectorMatch> first) {
         static DisconnectorMatches of(Page<Disconnector> page) {
-            return new DisconnectorMatches(page.total(), page.items().stream().map(DisconnectorMatch::of).toList());
+            return new DisconnectorMatches(page.total(), missing(page.total(), page.items()),
+                    page.items().stream().map(DisconnectorMatch::of).toList());
         }
     }
 
     /**
-     * {@code kp}: el del poste si cuelga de uno, si no el suyo. {@code pole} es null si no está en un poste, y
-     * {@code normalPosition} si el maestro no lo dice.
+     * {@code kp}: el del poste si cuelga de uno, si no el suyo. {@code poleType} distingue el que
+     * no está en ningún poste ({@link DisconnectorRepository#NO_POLE}) del que está en uno cuyo tipo no trae el
+     * maestro ({@link ValueCount#NO_VALUE}): con un null en los dos, el modelo los daba por iguales. Son las
+     * mismas palabras que en los recuentos y los filtros. {@code normalPosition} es null si el maestro no la dice.
      */
     public record DisconnectorMatch(String ep, String name, String station, String track, String connectedTrack,
                                     String kp, String function, String normalPosition, boolean onLoad,
-                                    PoleFacts pole) {
+                                    String poleProfileId, String poleType) {
         static DisconnectorMatch of(Disconnector d) {
             return new DisconnectorMatch(d.executionPackage.code, d.name,
                     d.station == null ? DisconnectorRepository.NO_STATION : d.station.name,
                     trackName(d.track), trackName(d.connectedTrack), Kp.format(d.pole == null ? d.kp : d.pole.kp),
                     d.function, normalPosition(d.normallyOpen), d.onLoad,
-                    d.pole == null ? null : new PoleFacts(d.pole.profileId, d.pole.poleType));
+                    d.pole == null ? null : d.pole.profileId, poleType(d));
+        }
+
+        private static String poleType(Disconnector d) {
+            if (d.pole == null) {
+                return DisconnectorRepository.NO_POLE;
+            }
+            return d.pole.poleType == null ? ValueCount.NO_VALUE : d.pole.poleType;
         }
 
         /** Con las mismas palabras que {@link DisconnectorField#NORMAL_POSITION}. */
@@ -122,12 +137,10 @@ public class SectioningQueryTools {
         }
     }
 
-    public record PoleFacts(String profileId, String poleType) {
-    }
-
-    public record InsulatorMatches(long total, List<InsulatorMatch> first) {
+    public record InsulatorMatches(long total, long notShown, List<InsulatorMatch> first) {
         static InsulatorMatches of(Page<SectionInsulator> page) {
-            return new InsulatorMatches(page.total(), page.items().stream().map(InsulatorMatch::of).toList());
+            return new InsulatorMatches(page.total(), missing(page.total(), page.items()),
+                    page.items().stream().map(InsulatorMatch::of).toList());
         }
     }
 

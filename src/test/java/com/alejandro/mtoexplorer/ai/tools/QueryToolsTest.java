@@ -13,7 +13,6 @@ import com.alejandro.mtoexplorer.ai.tools.ProfileQueryTools.ProfileMatches;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatch;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.DisconnectorMatches;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.InsulatorMatches;
-import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.PoleFacts;
 import com.alejandro.mtoexplorer.ai.tools.SectioningQueryTools.SwitchFacts;
 import com.alejandro.mtoexplorer.entity.Lov;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
@@ -28,6 +27,7 @@ import com.alejandro.mtoexplorer.service.exception.InvalidSearchException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
 import com.alejandro.mtoexplorer.service.model.Breakdown;
 import com.alejandro.mtoexplorer.service.model.LovFamily;
+import com.alejandro.mtoexplorer.service.model.Page;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -168,13 +168,15 @@ class QueryToolsTest {
         DisconnectorMatches found = sectioning.listDisconnectors("EP1", "TRACK 1", null, null);
         assertEquals(2, found.total());
         assertEquals(new DisconnectorMatch("EP1", "AAA-01", "AAA", "TRACK 1", null, "12+000", "LoadB/NS", "CERRADO",
-                true, new PoleFacts("1-1.01", "HEB-200")), found.first().getFirst());
+                true, "1-1.01", "HEB-200"), found.first().getFirst());
         assertEquals(new DisconnectorMatch("EP1", "NS-01", "SIN ESTACION", "TRACK 2", "TRACK 1", "-0+250", "Disc/PP",
-                null, false, null), found.first().getLast());
+                null, false, null, "(sin poste)"), found.first().getLast());
 
-        assertEquals(List.of(new ValueCount("(sin dato)", 1), new ValueCount("HEB-200", 1)),
+        assertEquals(List.of(new ValueCount("(sin poste)", 1), new ValueCount("HEB-200", 1)),
                 sectioning.countDisconnectors(DisconnectorField.POLE_TYPE, "EP1", "TRACK 1", null, null).values());
         assertEquals(1, sectioning.listDisconnectors(null, null, DisconnectorField.NORMAL_POSITION, "CERRADO").total());
+        assertEquals("NS-01", sectioning.listDisconnectors(null, null, DisconnectorField.POLE_TYPE, "(sin poste)")
+                .first().getFirst().name());
         assertThrows(ResourceNotFoundException.class,
                 () -> sectioning.listDisconnectors("EP99", null, null, null));
     }
@@ -273,7 +275,7 @@ class QueryToolsTest {
         InvalidSearchException none = assertThrows(InvalidSearchException.class,
                 () -> sectioning.listDisconnectors("EP1", "TRACK 1", DisconnectorField.POLE_TYPE, "DE HORMIGON"));
         assertEquals("Ahí hay 2 seccionadores, pero con POLE_TYPE = DE HORMIGON no hay. Los valores de POLE_TYPE son: "
-                + "(sin dato): 1; HEB-200: 1. Si los querías todos, repite la llamada sin where ni value", none.getMessage());
+                + "(sin poste): 1; HEB-200: 1. Si los querías todos, repite la llamada sin where ni value", none.getMessage());
         assertNone(() -> profiles.countProfiles(ProfileField.TRACK, "EP1", null, ProfileField.SECTIONING, "SI"));
     }
 
@@ -344,6 +346,20 @@ class QueryToolsTest {
     void everyMeasureWorks() {
         Arrays.stream(ProfileMeasure.values()).forEach(m -> profiles.profilesByMeasure(m, 0.0, 9999.0, null, null));
         Arrays.stream(CantileverMeasure.values()).forEach(m -> cantilevers.cantileversByMeasure(m, null, null, null, null));
+    }
+
+    @Test
+    void aListSaysHowManyRowsAreMissing() {
+        assertEquals(0, sectioning.listDisconnectors("EP1", null, null, null).notShown());
+        assertEquals(0, profiles.profilesByMeasure(ProfileMeasure.SPAN, null, null, "EP1", null).notShown());
+
+        List<Lov> thirty = IntStream.range(0, 30).mapToObj(i -> {
+            Lov lov = new Lov();
+            lov.entity = "Sectioning";
+            lov.code = "C" + i;
+            return lov;
+        }).toList();
+        assertEquals(25, CodeList.of(new Page<>(thirty, 0, 30, 55)).notShown());
     }
 
     @Test

@@ -27,6 +27,8 @@ public class DisconnectorRepository implements PanacheRepository<Disconnector> {
 
     /** Cómo se llama la "estación" de un seccionador que no tiene: como en el maestro. */
     public static final String NO_STATION = "SIN ESTACION";
+    /** El tipo de poste de los que no están en ninguno. No es "sin dato": el maestro sí lo dice. */
+    public static final String NO_POLE = "(sin poste)";
 
     /**
      * Los de un paquete con todo lo que enseña la API ya cargado. Las relaciones opcionales van con

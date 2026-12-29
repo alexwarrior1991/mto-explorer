@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.MAX_ROWS;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.await;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.blankToNull;
+import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.missing;
 import static com.alejandro.mtoexplorer.ai.tools.ToolSupport.required;
 
 /** El catálogo de códigos (LOVs), para el especialista en catálogo: qué significa cada uno y dónde se usa. */
@@ -115,9 +116,10 @@ public class CatalogTools {
         }
     }
 
-    public record CodeList(long total, List<CodeRow> first) {
+    public record CodeList(long total, long notShown, List<CodeRow> first) {
         static CodeList of(Page<Lov> page) {
-            return new CodeList(page.total(), page.items().stream().map(CodeRow::of).toList());
+            return new CodeList(page.total(), missing(page.total(), page.items()),
+                    page.items().stream().map(CodeRow::of).toList());
         }
     }
 

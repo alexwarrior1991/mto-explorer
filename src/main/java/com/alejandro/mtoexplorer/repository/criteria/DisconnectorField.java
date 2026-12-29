@@ -11,7 +11,7 @@ public enum DisconnectorField implements QueryField {
     STATION("coalesce(s.name, '" + DisconnectorRepository.NO_STATION + "')"),
     TRACK("t.name"),
     CONNECTED_TRACK("ct.name"),
-    POLE_TYPE("p.poleType"),
+    POLE_TYPE("case when p.id is null then '" + DisconnectorRepository.NO_POLE + "' else p.poleType end"),
     FUNCTION("d.function"),
     DRIVE_TYPE("d.driveType"),
     NORMAL_POSITION("case when d.normallyOpen = true then 'ABIERTO' when d.normallyOpen = false then 'CERRADO' end"),
