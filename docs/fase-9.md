@@ -422,13 +422,17 @@ correcta sacada con SQL. Una pasada de cada una, así que el tiempo es orientati
 | ¿Cuántas ménsulas hay en EP5? | 1033 | ✅ **9 s** | ✅ 29 s |
 | ¿Qué tiempo hace en Barcelona? | No va de esto | ✅ 6 s | ✅ 3 s |
 
-_Midiéndose: los dos 503 del asistente, con un límite de 30 minutos en vez de 3._
+**¿Los dos 503 son solo lentitud?** Se repitieron con un límite de 30 minutos en vez de 3
+(`quarkus.langchain4j.timeout`). Contestó, y mal: 68 seccionadores en EP6 (725 s) y 54 (920 s), cuando son 131.
+Su herramienta le da la lista entera, 15.467 tokens que casi llenan el contexto, y la cuenta el modelo. Una
+máquina más rápida daría antes la misma clase de respuesta. Es la primera regla del paso 1: cuenta la base de
+datos.
 
 **La mayor parte de la diferencia son las herramientas del paso 1**, no el número de agentes. El asistente no
 puede contar por tipo de poste, ver un vano ni mirar el catálogo. Con las herramientas nuevas contestaría más de
 estas preguntas; cuántas, no se ha medido. Lo que añade el equipo:
 - **Reparte**: las preguntas de dos partes, y las encadenadas, donde una parte necesita la otra.
-- **Comprueba**: el vano inventado del asistente llegó sin ningún aviso.
+- **Comprueba**: el vano inventado del asistente, y el 68, llegaron sin ningún aviso.
 - **Dice lo que ha entendido** y a quién ha preguntado.
 
 Y lo que cuesta: más tiempo en lo sencillo (29 s frente a 9), más llamadas al modelo (más dinero, si es de pago)
