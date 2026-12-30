@@ -103,11 +103,11 @@ public class AssistantService {
      * La clave de la memoria: {@code usuario/conversación}. El usuario va codificado como en una URL
      * ({@code /} pasa a {@code %2F}), así que la primera {@code /} siempre separa los dos: el usuario
      * {@code a/b} con la conversación {@code c} y el usuario {@code a} con la {@code b/c} no comparten
-     * memoria.
+     * memoria. La usa también el equipo de agentes (fase 9), con su propia memoria.
      *
      * @throws IllegalArgumentException si no hay usuario: una conversación sin dueño sería de todos
      */
-    static String memoryId(String user, String conversation) {
+    public static String memoryId(String user, String conversation) {
         if (user == null || user.isBlank()) {
             throw new IllegalArgumentException("Una conversación necesita un usuario");
         }

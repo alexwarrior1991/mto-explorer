@@ -56,6 +56,11 @@ class TeamServiceTest {
         model.reset();
     }
 
+    /** Una pregunta suelta: cada una empieza su conversación. */
+    private TeamAnswer ask(String question) {
+        return team.ask("ana", null, question).answer();
+    }
+
     private static String assignment(Specialist specialist, String task) {
         return "{\"specialist\": \"%s\", \"task\": \"%s\", \"usesPrevious\": false}".formatted(specialist, task);
     }
@@ -76,7 +81,7 @@ class TeamServiceTest {
                 .callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}")
                 .answer(request -> "Hay 2");
 
-        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay en EP1?");
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay en EP1?");
 
         assertEquals("Hay 2", answer.text());
         Finding finding = answer.findings().getFirst();
@@ -94,7 +99,7 @@ class TeamServiceTest {
         model.answer(request -> plan(assignment(Specialist.PROFILES, "¿Cuántos vanos pasan de 60 m?")))
                 .answer(ScriptedChatModel::lastMessageText);
 
-        TeamAnswer answer = team.ask("¿Qué vanos pasan de 60 m?");
+        TeamAnswer answer = ask("¿Qué vanos pasan de 60 m?");
 
         assertEquals("¿Qué vanos pasan de 60 m?", answer.text());
         assertEquals("¿Qué vanos pasan de 60 m?", answer.findings().getFirst().task());
@@ -108,7 +113,7 @@ class TeamServiceTest {
                         assignment(Specialist.PROFILES, "¿Cuántos perfiles tiene TRACK 2 de EP1?")))
                 .answer(request -> "9").answer(request -> "201").answer(request -> "201 y 9");
 
-        TeamAnswer answer = team.ask("¿Cuántos perfiles tiene TRACK 2 de EP1 y cuántos seccionadores?");
+        TeamAnswer answer = ask("¿Cuántos perfiles tiene TRACK 2 de EP1 y cuántos seccionadores?");
 
         // En el orden del plan, que es el que permite encadenarlos.
         assertEquals(List.of("9", "201"), answer.findings().stream().map(Finding::text).toList());
@@ -131,7 +136,7 @@ class TeamServiceTest {
                 .answer(answer.apply("1")).answer(answer.apply("2")).answer(answer.apply("3"))
                 .answer(answer.apply("123"));
 
-        assertEquals("123", team.ask("todo").text());
+        assertEquals("123", ask("todo").text());
         assertEquals(Set.of(Thread.currentThread()), threads);
     }
 
@@ -141,7 +146,7 @@ class TeamServiceTest {
         model.answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP"), followUp(Specialist.CATALOG, "Qué es S/A")))
                 .answer(ScriptedChatModel::lastMessageText);
 
-        assertEquals("¿Qué son MP y S/A?", team.ask("¿Qué son MP y S/A?").text());
+        assertEquals("¿Qué son MP y S/A?", ask("¿Qué son MP y S/A?").text());
         assertEquals(2, model.requests().size());
     }
 
@@ -152,14 +157,14 @@ class TeamServiceTest {
                 .answer(ScriptedChatModel::lastMessageText).answer(ScriptedChatModel::lastMessageText)
                 .answer(ScriptedChatModel::lastMessageText).answer(request -> "todo");
 
-        assertEquals(List.of("a", "b", "c"), team.ask("x").findings().stream().map(Finding::text).toList());
+        assertEquals(List.of("a", "b", "c"), ask("x").findings().stream().map(Finding::text).toList());
     }
 
     @Test
     void aQuestionAboutSomethingElseBothersNobody() {
         model.answer(request -> plan());
 
-        TeamAnswer answer = team.ask("¿Qué tiempo hace?");
+        TeamAnswer answer = ask("¿Qué tiempo hace?");
 
         assertEquals(TeamAnswer.OFF_TOPIC, answer.text());
         assertTrue(answer.findings().isEmpty());
@@ -173,7 +178,7 @@ class TeamServiceTest {
         model.answer(request -> plan(assignment(Specialist.CATALOG, "¿Qué tiempo hace?"))
                 .replace("\"offTopic\": false", "\"offTopic\": true"));
 
-        assertEquals(TeamAnswer.OFF_TOPIC, team.ask("¿Qué tiempo hace?").text());
+        assertEquals(TeamAnswer.OFF_TOPIC, ask("¿Qué tiempo hace?").text());
         assertEquals(1, model.requests().size());
     }
 
@@ -191,7 +196,7 @@ class TeamServiceTest {
                 .answer(request -> "Tiene LoadB/PP").answer(request -> "LoadB/PP es un seccionador")
                 .answer(request -> "unido");
 
-        TeamAnswer answer = team.ask(question);
+        TeamAnswer answer = ask(question);
 
         String catalog = ScriptedChatModel.lastMessageText(model.requests().get(2));
         assertTrue(catalog.contains(question), catalog);
@@ -208,7 +213,7 @@ class TeamServiceTest {
                         followUp(Specialist.PROFILES, "¿Qué ménsulas tiene ese poste?")))
                 .answer(request -> "En 5-1.17").answer(request -> "Tiene 2").answer(request -> "unido");
 
-        team.ask("¿Qué ménsulas tiene el poste de AUT-01?");
+        ask("¿Qué ménsulas tiene el poste de AUT-01?");
 
         assertTrue(ScriptedChatModel.lastMessageText(model.requests().get(2)).contains("En 5-1.17"));
     }
@@ -218,7 +223,7 @@ class TeamServiceTest {
     void theFirstTaskHasNothingBeforeIt() {
         model.answer(request -> plan(followUp(Specialist.CATALOG, "Qué es MP"))).answer(request -> "Punto fijo");
 
-        team.ask("¿Qué es MP?");
+        ask("¿Qué es MP?");
 
         assertEquals("¿Qué es MP?", ScriptedChatModel.lastMessageText(model.requests().get(1)));
     }
@@ -233,7 +238,7 @@ class TeamServiceTest {
                 .answer(request -> "Hay {201}").answer(request -> "Punto fijo")
                 .answer(request -> "Hay 201, y MP es el punto fijo");
 
-        TeamAnswer answer = team.ask("¿Cuántos perfiles hay y qué es MP?");
+        TeamAnswer answer = ask("¿Cuántos perfiles hay y qué es MP?");
 
         assertEquals("Hay 201, y MP es el punto fijo", answer.text());
         ChatRequest writer = model.requests().getLast();
@@ -253,8 +258,199 @@ class TeamServiceTest {
                 .fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos"))
                 .answer(request -> "1 y 2");
 
-        assertEquals("1 y 2", assertTimeout(Duration.ofMillis(900), () -> team.ask("a y b")).text());
+        assertEquals("1 y 2", assertTimeout(Duration.ofMillis(900), () -> ask("a y b")).text());
         assertEquals(6, model.requests().size());
+    }
+
+    // --- Las preguntas de seguimiento ----------------------------------------------------------------
+
+    private static final String FIRST = "¿Cuántos perfiles tiene la TRACK 1 de EP1?";
+    private static final String COMPLETE = "¿Cuántos perfiles tiene la TRACK 2 de EP1?";
+
+    private static String interpretation(boolean dependsOnPrevious, String question) {
+        return "{\"dependsOnPrevious\": %s, \"question\": \"%s\"}".formatted(dependsOnPrevious, question);
+    }
+
+    /** El plan para una pregunta de perfiles y lo que contesta el especialista. */
+    private void theProfileSpecialistAnswers(String text) {
+        model.answer(request -> plan(assignment(Specialist.PROFILES, questionIn(request))))
+                .answer(request -> text);
+    }
+
+    /** Lo que recibe el coordinador: detrás de la pregunta, la extensión le explica qué JSON tiene que devolver. */
+    private static String questionIn(ChatRequest coordinator) {
+        return ScriptedChatModel.lastMessageText(coordinator).lines().findFirst().orElseThrow();
+    }
+
+    /** Hace la primera pregunta de Ana y deja el modelo listo para la siguiente. Devuelve la conversación. */
+    private String afterTheFirstQuestion() {
+        theProfileSpecialistAnswers("Tiene 200");
+        String conversation = team.ask("ana", null, FIRST).conversation();
+        model.reset();
+        return conversation;
+    }
+
+    @Test
+    void aFollowUpIsCompletedWithWhatWasSaid() {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> interpretation(true, COMPLETE));
+        theProfileSpecialistAnswers("Tiene 201");
+
+        TeamReply reply = team.ask("ana", conversation, "¿y en TRACK 2?");
+
+        assertEquals(conversation, reply.conversation());
+        assertEquals("Tiene 201", reply.answer().text());
+        // Se le dice al usuario qué se ha entendido.
+        assertEquals(COMPLETE, reply.answer().question());
+        String interpreter = ScriptedChatModel.lastMessageText(model.requests().getFirst());
+        for (String part : List.of(FIRST, "Tiene 200", "¿y en TRACK 2?")) {
+            assertTrue(interpreter.contains(part), () -> "falta " + part + " en " + interpreter);
+        }
+        // Los demás no saben que hay una conversación.
+        for (ChatRequest request : model.requests().subList(1, 3)) {
+            assertEquals(COMPLETE, questionIn(request));
+            assertFalse(request.messages().toString().contains(FIRST));
+        }
+    }
+
+    /** Al copiar una pregunta, un modelo la cambia. Si se entiende sola, la suya no se usa. */
+    @Test
+    void aQuestionThatStandsAloneIsNotRewritten() {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> interpretation(false, "¿Cuántos vanos pasan de 60 m?"));
+        theProfileSpecialistAnswers("Dos");
+
+        TeamAnswer answer = team.ask("ana", conversation, "¿Qué vanos pasan de 60 m?").answer();
+
+        assertEquals("¿Qué vanos pasan de 60 m?", answer.question());
+        assertEquals("¿Qué vanos pasan de 60 m?", ScriptedChatModel.lastMessageText(model.requests().getLast()));
+    }
+
+    /** "¿y en EP2?" detrás de "¿y en TRACK 2?" no se entiende: se recuerda la pregunta ya completa. */
+    @Test
+    void whatIsRememberedIsTheCompletedQuestion() {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> interpretation(true, COMPLETE));
+        theProfileSpecialistAnswers("Tiene 201");
+        team.ask("ana", conversation, "¿y en TRACK 2?");
+        model.reset();
+        model.answer(request -> interpretation(true, "¿Cuántos perfiles tiene la TRACK 2 de EP2?"));
+        theProfileSpecialistAnswers("Tiene 50");
+
+        team.ask("ana", conversation, "¿y en EP2?");
+
+        String interpreter = ScriptedChatModel.lastMessageText(model.requests().getFirst());
+        assertTrue(interpreter.contains(COMPLETE), interpreter);
+        assertFalse(interpreter.contains("¿y en TRACK 2?"), interpreter);
+        assertFalse(interpreter.contains(FIRST), interpreter);
+    }
+
+    @Test
+    void aConversationIsOnlyForItsUser() {
+        String conversation = afterTheFirstQuestion();
+        theProfileSpecialistAnswers("nada");
+
+        TeamReply reply = team.ask("bob", conversation, "¿y en TRACK 2?");
+
+        assertEquals("¿y en TRACK 2?", reply.answer().question());
+        assertEquals(2, model.requests().size());
+        assertTrue(model.requests().stream().noneMatch(r -> r.messages().toString().contains("Tiene 200")));
+
+        team.forget("bob", conversation);
+        model.reset();
+        model.answer(request -> interpretation(true, COMPLETE));
+        theProfileSpecialistAnswers("Tiene 201");
+        assertEquals(COMPLETE, team.ask("ana", conversation, "¿y en TRACK 2?").answer().question());
+
+        team.forget("ana", conversation);
+        model.reset();
+        theProfileSpecialistAnswers("Tiene 201");
+        assertEquals(FIRST, team.ask("ana", conversation, FIRST).answer().question());
+        assertEquals(2, model.requests().size());
+    }
+
+    @Test
+    void whatIsNotAboutTheDataIsNotRemembered() {
+        model.answer(request -> plan());
+        String conversation = team.ask("ana", null, "Hola").conversation();
+        theProfileSpecialistAnswers("Tiene 200");
+
+        team.ask("ana", conversation, FIRST);
+
+        // Plan, plan y especialista: nadie ha tenido que interpretar nada.
+        assertEquals(3, model.requests().size());
+    }
+
+    /** Un número que nadie ha dicho cambia la pregunta, y la respuesta parecería buena. */
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"dependsOnPrevious\": true, \"question\": \"¿Cuántos perfiles tiene la TRACK 2 de EP7?\"}",
+            // El modelo real la devuelve a medias, o se deja el paquete.
+            "{\"dependsOnPrevious\": true, \"question\": \"¿Y en la TRACK 2 de EP1?\"}",
+            "{\"dependsOnPrevious\": true, \"question\": \"¿Cuántos perfiles tiene la TRACK 2?\"}",
+            "{\"dependsOnPrevious\": true, \"question\": \"¿Cuántos perfiles tiene esa vía de EP1?\"}",
+            "{\"dependsOnPrevious\": true, \"question\": \" \"}", "{\"dependsOnPrevious\": true}", "{}", "¿Qué?"})
+    void aBadInterpretationIsAskedAgain(String bad) {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> bad).answer(request -> interpretation(true, COMPLETE));
+        theProfileSpecialistAnswers("Tiene 201");
+
+        assertEquals(COMPLETE, team.ask("ana", conversation, "¿y en la 2?").answer().question());
+    }
+
+    /** Es el cambio que más hace el modelo real. La respuesta sería una cifra, y se pedía la lista. */
+    @Test
+    void askingWhichIsNotAskingHowMany() {
+        theProfileSpecialistAnswers("Dos");
+        String conversation = team.ask("ana", null, "¿Qué vanos pasan de 60 m en EP1?").conversation();
+        model.reset();
+        model.answer(request -> interpretation(true, "¿Cuántos vanos pasan de 60 m en la TRACK 2 de EP1?"))
+                .answer(request -> interpretation(true, "¿Qué vanos pasan de 60 m en la TRACK 2 de EP1?"));
+        theProfileSpecialistAnswers("Uno");
+
+        assertEquals("¿Qué vanos pasan de 60 m en la TRACK 2 de EP1?",
+                team.ask("ana", conversation, "¿y en TRACK 2?").answer().question());
+    }
+
+    /** Nadie ha escrito un 2, y en la segunda no hay que echar de menos el paquete. */
+    @ParameterizedTest
+    @CsvSource({"¿y en la dos?, ¿Cuántos perfiles tiene la TRACK 2 de EP1?",
+            "¿y en todos los paquetes?, ¿Cuántos perfiles hay en todos los paquetes?",
+            "¿y el número de ménsulas?, ¿Cuántas ménsulas tiene la TRACK 1 de EP1?",
+            "¿y en total?, ¿Cuántos perfiles hay en total?",
+            // Un código significa lo mismo en todos.
+            "¿y qué significa?, ¿Qué significa MP?"})
+    void aGoodInterpretationIsTakenAsItIs(String asked, String complete) {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> interpretation(true, complete))
+                .answer(request -> plan(assignment(Specialist.CATALOG, questionIn(request)))).answer(request -> "x");
+
+        assertEquals(complete, team.ask("ana", conversation, asked).answer().question());
+        assertEquals(3, model.requests().size());
+    }
+
+    /** A "hola", el modelo real repetía la pregunta anterior, y con "gracias" acababa en una excepción. */
+    @ParameterizedTest
+    @ValueSource(strings = {"gracias", "¡Muchas gracias!", "Hola", "vale, gracias", "Buenos días."})
+    void aCourtesyIsNotAFollowUp(String courtesy) {
+        String conversation = afterTheFirstQuestion();
+        model.answer(request -> plan());
+
+        TeamAnswer answer = team.ask("ana", conversation, courtesy).answer();
+
+        assertEquals(TeamAnswer.OFF_TOPIC, answer.text());
+        assertEquals(courtesy, questionIn(model.requests().getFirst()));
+        assertEquals(1, model.requests().size());
+    }
+
+    @Test
+    void aSaturatedInterpreterIsRetried() {
+        String conversation = afterTheFirstQuestion();
+        model.fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos"))
+                .answer(request -> interpretation(true, COMPLETE));
+        theProfileSpecialistAnswers("Tiene 201");
+
+        assertEquals("Tiene 201", assertTimeout(Duration.ofMillis(900),
+                () -> team.ask("ana", conversation, "¿y en TRACK 2?")).answer().text());
     }
 
     // --- El verificador -----------------------------------------------------------------------------
@@ -269,7 +465,7 @@ class TeamServiceTest {
     void anAnswerThatComesFromTheDataIsNotTouched() {
         theSpecialistSays("En EP1 hay 2");
 
-        assertNull(team.ask("¿Cuántos seccionadores hay?").warning());
+        assertNull(ask("¿Cuántos seccionadores hay?").warning());
         assertEquals(3, model.requests().size());
     }
 
@@ -278,7 +474,7 @@ class TeamServiceTest {
         theSpecialistSays("En EP1 hay 7");
         model.answer(request -> "En EP1 hay 2");
 
-        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay?");
 
         assertEquals("En EP1 hay 2", answer.text());
         assertNull(answer.warning());
@@ -296,7 +492,7 @@ class TeamServiceTest {
         theSpecialistSays("En EP1 hay 7");
         model.answer(request -> "En EP1 hay 8").answer(request -> "En EP1 hay 9");
 
-        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay?");
 
         assertEquals("En EP1 hay 9", answer.text());
         assertTrue(answer.warning().contains("9"), answer.warning());
@@ -311,7 +507,7 @@ class TeamServiceTest {
                 .callTool("countProfiles", "{\"by\": \"EP\", \"ep\": \"EP1\"}").answer(ScriptedChatModel::lastMessageText)
                 .answer(request -> "Hay 7").answer(request -> "Hay 2");
 
-        assertEquals("Hay 2", team.ask("a y b").text());
+        assertEquals("Hay 2", ask("a y b").text());
     }
 
     /** Sin datos con los que comparar no hay nada que corregir, solo que avisar. */
@@ -319,7 +515,7 @@ class TeamServiceTest {
     void anAnswerWithoutLookingAnythingUpIsWarnedAbout() {
         model.answer(request -> plan(assignment(Specialist.SECTIONING, "x"))).answer(request -> "No hay ninguno");
 
-        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay?");
 
         assertEquals("No hay ninguno", answer.text());
         assertTrue(answer.warning().contains("ninguna consulta"), answer.warning());
@@ -332,7 +528,7 @@ class TeamServiceTest {
         theSpecialistRepeatsWhatTheToolSays();
         model.answer(request -> "Hay 2");
 
-        TeamAnswer answer = team.ask("¿Cuántos seccionadores hay?");
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay?");
 
         assertEquals("Hay 2", answer.text());
         assertNull(answer.warning());
@@ -343,7 +539,7 @@ class TeamServiceTest {
         theSpecialistRepeatsWhatTheToolSays();
         model.answer(request -> "{ \"total\" : 2 }");
 
-        assertTrue(team.ask("¿Cuántos seccionadores hay?").warning().contains("sin redactar"));
+        assertTrue(ask("¿Cuántos seccionadores hay?").warning().contains("sin redactar"));
         assertEquals(4, model.requests().size());
     }
 
@@ -358,7 +554,7 @@ class TeamServiceTest {
         theSpecialistSays("Hay 7");
         model.fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos")).answer(request -> "Hay 2");
 
-        assertEquals("Hay 2", assertTimeout(Duration.ofMillis(900), () -> team.ask("¿Cuántos hay?")).text());
+        assertEquals("Hay 2", assertTimeout(Duration.ofMillis(900), () -> ask("¿Cuántos hay?")).text());
     }
 
     // --- El plan ------------------------------------------------------------------------------------
@@ -376,14 +572,18 @@ class TeamServiceTest {
      */
     @Test
     void theFieldsAreWrittenInTheOrderTheyAreDeclared() {
-        for (JsonObjectSchema schema : List.of(planSchema(), taskSchema())) {
+        for (JsonObjectSchema schema : List.of(planSchema(), taskSchema(), schema(Interpretation.class))) {
             List<String> declared = List.copyOf(schema.properties().keySet());
             assertEquals(declared.stream().sorted().toList(), declared);
         }
     }
 
+    private static JsonObjectSchema schema(Class<?> type) {
+        return (JsonObjectSchema) JsonSchemas.jsonSchemaFrom(type).orElseThrow().rootElement();
+    }
+
     private static JsonObjectSchema planSchema() {
-        return (JsonObjectSchema) JsonSchemas.jsonSchemaFrom(Plan.class).orElseThrow().rootElement();
+        return schema(Plan.class);
     }
 
     private static JsonObjectSchema taskSchema() {
@@ -400,7 +600,7 @@ class TeamServiceTest {
                 .answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP")))
                 .answer(request -> "Punto fijo");
 
-        assertEquals("Punto fijo", team.ask("¿Qué es MP?").text());
+        assertEquals("Punto fijo", ask("¿Qué es MP?").text());
         // Al repetir, el modelo sigue teniendo la pregunta.
         assertTrue(model.requests().get(1).messages().toString().contains("¿Qué es MP?"));
     }
@@ -419,7 +619,7 @@ class TeamServiceTest {
                 .answer(request -> valid ? "de los especialistas" : plan(assignment(Specialist.PROFILES, question)))
                 .answer(request -> "de los especialistas");
 
-        assertEquals("de los especialistas", team.ask(question).text());
+        assertEquals("de los especialistas", ask(question).text());
         assertEquals(valid ? 2 : 3, model.requests().size());
     }
 
@@ -429,7 +629,7 @@ class TeamServiceTest {
         model.answer(request -> plan(tasks(Plan.MAX_TASKS + 1)))
                 .answer(request -> plan(assignment(Specialist.CATALOG, "Qué es MP"))).answer(request -> "Punto fijo");
 
-        assertEquals("Punto fijo", team.ask("¿Qué es MP?").text());
+        assertEquals("Punto fijo", ask("¿Qué es MP?").text());
     }
 
     @Test
@@ -440,7 +640,7 @@ class TeamServiceTest {
         }
         model.answer(request -> "unido");
 
-        assertEquals(Plan.MAX_TASKS, team.ask("¿Qué es MP?").findings().size());
+        assertEquals(Plan.MAX_TASKS, ask("¿Qué es MP?").findings().size());
     }
 
     private static String[] tasks(int count) {
@@ -459,7 +659,7 @@ class TeamServiceTest {
                         followUp(Specialist.CATALOG, "¿Qué significa esa función?")))
                 .answer(request -> "ED/T").answer(request -> "Puesta a tierra").answer(request -> "unido");
 
-        assertEquals("unido", team.ask(question).text());
+        assertEquals("unido", ask(question).text());
     }
 
     /** Con un "no añadas ninguno" a secas, el modelo real volvió a inventárselos. */
@@ -469,7 +669,7 @@ class TeamServiceTest {
                 .answer(request -> plan(assignment(Specialist.PROFILES, "¿Dónde se usa HEB-260?")))
                 .answer(request -> "En todos");
 
-        team.ask("¿Dónde se usa HEB-260?");
+        ask("¿Dónde se usa HEB-260?");
 
         String again = ScriptedChatModel.lastMessageText(model.requests().get(1));
         assertTrue(again.contains("EP11A, EP6"), again);
@@ -482,7 +682,7 @@ class TeamServiceTest {
             model.answer(request -> "Hay SECRETO postes");
         }
 
-        AgentInvocationException error = assertThrows(AgentInvocationException.class, () -> team.ask("x"));
+        AgentInvocationException error = assertThrows(AgentInvocationException.class, () -> ask("x"));
 
         Throwable root = error;
         while (root.getCause() != null) {
@@ -499,7 +699,7 @@ class TeamServiceTest {
     void aSaturatedModelIsRetried() {
         model.fail(() -> new RateLimitException("uno")).fail(() -> new RateLimitException("dos")).answer(request -> plan());
 
-        assertTrue(assertTimeout(Duration.ofMillis(900), () -> team.ask("hola")).findings().isEmpty());
+        assertTrue(assertTimeout(Duration.ofMillis(900), () -> ask("hola")).findings().isEmpty());
         assertEquals(3, model.requests().size());
     }
 
@@ -517,8 +717,8 @@ class TeamServiceTest {
             });
         }
         try (ExecutorService users = Executors.newFixedThreadPool(2)) {
-            Future<TeamAnswer> a = users.submit(() -> team.ask("PREGUNTA-A"));
-            Future<TeamAnswer> b = users.submit(() -> team.ask("PREGUNTA-B"));
+            Future<TeamAnswer> a = users.submit(() -> ask("PREGUNTA-A"));
+            Future<TeamAnswer> b = users.submit(() -> ask("PREGUNTA-B"));
 
             assertEquals("de PREGUNTA-A", a.get().text());
             assertEquals("de PREGUNTA-B", b.get().text());

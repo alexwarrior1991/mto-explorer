@@ -117,7 +117,8 @@ Por capas: cada una solo conoce la de debajo.
                   (seccionadores y aisladores) y CatalogSpecialist (qué significa un código
                   y dónde se usa); y Writer, que une lo que encuentran. FactCheck comprueba, sin
                   modelo, que las cifras y los códigos de la respuesta están en los datos, y
-                  Corrector la escribe otra vez si no. Aún no hay endpoint
+                  Corrector la escribe otra vez si no. Interpreter completa las preguntas de
+                  seguimiento con lo que recuerda Conversations. Aún no hay endpoint
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -404,7 +405,8 @@ roles.
 | Herramientas de contar, medir y catálogo | `QueryToolsTest` | Igual, y una vuelta por cada constante de los enums de campos (`@ParameterizedTest`): su HQL es texto y el compilador no lo comprueba |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
 | Agentes | `SpecialistsTest` | Todos los especialistas pasan por lo mismo. `ScriptedChatModel` haciendo de modelo que se equivoca: argumentos que no valen, un obligatorio olvidado, una herramienta inventada |
-| El equipo | `TeamServiceTest` | A quién llega la pregunta y qué parte ve cada uno, que trabajan de uno en uno, los encargos encadenados, qué recibe el redactor y cuándo no hace falta, qué pasa si el plan no vale, qué se corrige y qué se avisa, y dos preguntas a la vez sin mezclarse |
+| El equipo | `TeamServiceTest` | A quién llega la pregunta y qué parte ve cada uno, que trabajan de uno en uno, los encargos encadenados, qué recibe el redactor y cuándo no hace falta, qué pasa si el plan no vale, qué se corrige y qué se avisa, las preguntas de seguimiento, que una conversación solo la ve su usuario, y dos preguntas a la vez sin mezclarse |
+| La memoria del equipo | `ConversationsTest` | Que las conversaciones no se mezclan, qué se recuerda de cada una y sus topes |
 | El verificador | `FactCheckTest` | Qué se da por comprobado (redondeos, miles, un PK escrito de otra forma) y qué no (una vía, un código parecido, una cifra) |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |

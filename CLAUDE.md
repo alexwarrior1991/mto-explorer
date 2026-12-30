@@ -98,6 +98,15 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   al `Writer`: el corrector lo copiaba otra vez. Un aviso falso también es un error: antes de endurecer una
   regla, se pasa por respuestas reales. En una plantilla Qute, un campo de un record no se puede llamar `raw` ni
   `safe`: existen en cualquier valor y lo tapan sin avisar.
+  Las **preguntas de seguimiento** las completa el `Interpreter`, el único agente que ve la conversación; los
+  demás reciben una pregunta completa y no saben que la hay. Lo que escribe solo se usa si la pregunta no se
+  entendía sola (`dependsOnPrevious`), y `InterpretationGuardrail` pide otra si añade un número que nadie ha
+  dicho, si sigue a medias, si se deja el paquete o si cambia «cuáles» por «cuántos». La pregunta completa sale
+  en `TeamAnswer.question`: hay que enseñársela al usuario. La memoria es `Conversations` y guarda solo la
+  última pregunta, completa: con varias, el modelo se agarraba a la primera. Está en memoria y con tope; no es
+  la de LangChain4j, y su clave es `AssistantService.memoryId(usuario, id)`. Un «gracias» no pasa por él
+  (`TeamWorkflow.IfItFollowsAnother.COURTESY`): repetía la pregunta anterior. Un cambio en el intérprete se mide
+  con el modelo real y con preguntas que no se hayan usado para ajustarlo.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la
@@ -132,7 +141,7 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   algo, `@RolesAllowed(Roles.…)`; lo vigila `SecurityApiTest`. Un `@GrpcService` nuevo lleva
   `@Authenticated`: `deny-unannotated-endpoints` no le afecta. Los roles son las constantes de `Roles`.
   El usuario se saca de `SecurityIdentity` en el recurso y se pasa al servicio como parámetro; la
-  memoria del asistente va siempre con `AssistantService.memoryId(usuario, id)`. Un 401 lleva
+  memoria del asistente, y la del equipo, va siempre con `AssistantService.memoryId(usuario, id)`. Un 401 lleva
   `WWW-Authenticate` y no dice por qué no vale el token. Los tests no arrancan Keycloak: cada clase que
   llama a la API o a gRPC lleva `@TestSecurity`, y los tokens de verdad solo en `RealTokensTest`.
 

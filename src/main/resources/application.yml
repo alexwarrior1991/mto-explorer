@@ -243,6 +243,10 @@ quarkus:
         retry:
           delay: 0
           jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.Interpreter$$QuarkusAgentImpl/interpret":
+        retry:
+          delay: 0
+          jitter: 0
       "com.alejandro.mtoexplorer.ai.team.Coordinator$$QuarkusAgentImpl/plan":
         retry:
           delay: 0

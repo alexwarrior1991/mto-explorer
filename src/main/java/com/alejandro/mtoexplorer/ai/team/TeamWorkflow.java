@@ -11,14 +11,15 @@ import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.service.Result;
 
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * El flujo del equipo: el {@link Coordinator} hace el plan, los especialistas hacen sus encargos <b>de uno en
- * uno</b> y en el orden del plan, y el {@link Writer} une lo que han encontrado. Después, {@link Check} compara la
- * respuesta con los datos y, si no cuadra, el {@link Corrector} la escribe otra vez. Aquí no hay modelo: quién
- * va detrás de quién lo decide este código.
+ * El flujo del equipo: si la pregunta sigue a otras, el {@link Interpreter} la completa; el {@link Coordinator}
+ * hace el plan, los especialistas hacen sus encargos <b>de uno en uno</b> y en el orden del plan, y el {@link
+ * Writer} une lo que han encontrado. Después, {@link Check} compara la respuesta con los datos y, si no cuadra,
+ * el {@link Corrector} la escribe otra vez. Aquí no hay modelo: quién va detrás de quién lo decide este código.
  *
  * <p>Los agentes no se llaman entre ellos. Cada uno deja su resultado en el {@code AgenticScope} con el nombre
  * de su {@code outputKey}, y el que tenga un parámetro con ese nombre lo recibe. Un parámetro que nadie ha
@@ -27,18 +28,52 @@ import java.util.stream.Stream;
 public interface TeamWorkflow {
 
     @SequenceAgent(outputKey = "answer",
-            subAgents = {Coordinator.class, IfThereIsWork.class, IfThereIsSomethingToJoin.class, Check.class,
-                    IfSomethingIsWrong.class})
-    TeamAnswer run(String question);
+            subAgents = {IfItFollowsAnother.class, Settle.class, Coordinator.class, IfThereIsWork.class,
+                    IfThereIsSomethingToJoin.class, Check.class, IfSomethingIsWrong.class})
+    TeamAnswer run(String asked, Turn previous);
 
     @Output
-    static TeamAnswer answer(Review review, AgenticScope scope) {
+    static TeamAnswer answer(String question, Review review, AgenticScope scope) {
         List<Finding> findings = findings(scope);
-        return new TeamAnswer(review.text(), findings.isEmpty() ? null : review.warning(), findings);
+        return new TeamAnswer(question, review.text(), findings.isEmpty() ? null : review.warning(), findings);
     }
 
     private static List<Finding> findings(AgenticScope scope) {
         return scope.readState("findings", List.of());
+    }
+
+    /**
+     * La primera pregunta de una conversación no se apoya en nada, y un "gracias" tampoco: sin nada que completar,
+     * el modelo repite la pregunta anterior.
+     */
+    interface IfItFollowsAnother {
+
+        Pattern COURTESY = Pattern.compile("(?:\\P{L}*\\b(?:hola|buen[oa]s|d[ií]as|tardes|noches|muchas|gracias|vale|ok|"
+                + "perfecto|genial|adi[oó]s|hasta|luego)\\b)+\\P{L}*", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+        @ConditionalAgent(outputKey = "interpretation", subAgents = Interpreter.class)
+        Interpretation interpret(String asked, Turn previous);
+
+        @ActivationCondition(Interpreter.class)
+        static boolean followsAnother(String asked, Turn previous) {
+            return previous != Turn.NONE && !COURTESY.matcher(asked).matches();
+        }
+    }
+
+    /**
+     * Decide qué pregunta se contesta. La que ha escrito el modelo, solo si la del usuario no se entiende sola:
+     * al copiar una pregunta, un modelo le cambia matices.
+     */
+    final class Settle {
+
+        private Settle() {
+        }
+
+        @Agent(description = "Decide qué pregunta se contesta", outputKey = "question")
+        public static String settle(String asked, AgenticScope scope) {
+            Interpretation interpretation = scope.readState("interpretation", new Interpretation(false, asked));
+            return interpretation.dependsOnPrevious() ? interpretation.question() : asked;
+        }
     }
 
     /** Un bucle mira si ha terminado al final de la vuelta: sin encargos, la primera sobraría. */

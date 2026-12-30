@@ -29,7 +29,7 @@ public class PlanGuardrail implements OutputGuardrail {
     private static final Pattern PACKAGE = Pattern.compile("\\bEP ?(\\d+)([A-Z]?)\\b", Pattern.CASE_INSENSITIVE);
 
     /** Las descripciones solo las ven las herramientas del catálogo. */
-    private static final Pattern MEANING = Pattern.compile("\\bsignifica|\\bquieren? decir\\b", Pattern.CASE_INSENSITIVE);
+    static final Pattern MEANING = Pattern.compile("\\bsignifica|\\bquieren? decir\\b", Pattern.CASE_INSENSITIVE);
 
     private final ObjectMapper json;
 
@@ -97,7 +97,7 @@ public class PlanGuardrail implements OutputGuardrail {
                 .map(PlanGuardrail::code).collect(Collectors.toCollection(TreeSet::new));
     }
 
-    private static Set<String> packages(String text) {
+    static Set<String> packages(String text) {
         return PACKAGE.matcher(text).results().map(PlanGuardrail::code).collect(Collectors.toSet());
     }
 
