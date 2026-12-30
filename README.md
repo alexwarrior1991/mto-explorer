@@ -68,6 +68,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
 | 7 | Que el asistente aguante a un modelo que falla: una pregunta a la vez, reintentar lo pasajero, dejar de llamar a quien no contesta | SmallRye Fault Tolerance (`@Bulkhead`, `@Retry`, `@CircuitBreaker`; por qué no `@Timeout`), excepciones reintentables de LangChain4j, configuración por método, métricas `ft.*`, `CircuitBreakerMaintenance` en los tests | [fase-7.md](docs/fase-7.md) |
 | 8 | Que no cualquiera pueda hacer cualquier cosa: leer con sesión, recargar y pausar solo los administradores, cada conversación del asistente de quien la empieza | OIDC con `quarkus-oidc` (*bearer token*), Dev Services de Keycloak, `@Authenticated` y `@RolesAllowed`, `deny-unannotated-endpoints`, `SecurityIdentity`, 401/403 en problem+json y en gRPC, `@TestSecurity` y `OidcWiremockTestResource` | [fase-8.md](docs/fase-8.md) |
+| 9 | Preguntar a un equipo de agentes: uno reparte, varios consultan, otro redacta y Java comprueba la respuesta con los datos | `quarkus-langchain4j-agentic` (`@Agent`, `@SequenceAgent`, `@ConditionalAgent`, `@LoopAgent`, `AgenticScope`, `@ErrorHandler`), respuestas que son objetos, `@OutputGuardrails`, agentes sin modelo, no fiarse de un modelo | [fase-9.md](docs/fase-9.md) |
 
 ## Estructura
 
@@ -112,7 +113,7 @@ Por capas: cada una solo conoce la de debajo.
                   AssistantService (conversaciones). ModelFailures convierte los fallos en
                   AssistantUnavailableException, AssistantBusyException o
                   AssistantPausedException, también los del equipo. Se usa desde api/
-  ai/team/        el equipo de agentes (fase 9, en curso): TeamService, la entrada;
+  ai/team/        el equipo de agentes (fase 9): TeamService, la entrada;
                   TeamGate, su tolerancia a fallos; TeamWorkflow, el flujo; Coordinator, que
                   reparte la pregunta en un Plan; los
                   especialistas: ProfileSpecialist (perfiles y ménsulas), SectioningSpecialist
@@ -249,7 +250,7 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
 - **`ai/tools`**, una clase por tema. `PackageTools`, `ProfileTools` y `SectioningTools`: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
   seccionadores y aisladores) que llaman a los servicios y devuelven records planos. Son bloqueantes:
   esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
-- En el mismo paquete, pero **no** para este asistente, están las de la fase 9 (en curso):
+- En el mismo paquete, pero **no** para este asistente, están las del equipo de agentes (fase 9):
   `ProfileQueryTools` y `CantileverQueryTools` (contar por un campo, buscar por un valor, buscar por una
   medida), `SectioningQueryTools` (contar y listar, con el poste de cada seccionador) y `CatalogTools` (qué significa un código y dónde se usa). El campo es
   siempre un enum (`repository/criteria/ProfileField`…): el modelo elige una constante, nunca escribe
@@ -269,7 +270,7 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   lo avisa al arrancar. El proveedor es una propiedad de build: se cambia reiniciando.
   [fase-5.md](docs/fase-5.md), paso 8.
 
-### Equipo de agentes (fase 9, en curso)
+### Equipo de agentes
 
 `POST /api/team` recibe lo mismo que `/api/assistant`, para poder hacer la misma pregunta a los dos. Aquí la
 contesta un equipo: se reparte entre especialistas y se comprueba, sin modelo, que lo que dice la respuesta está
@@ -295,6 +296,11 @@ curl -s -X POST localhost:8090/api/team -H 'Content-Type: application/json' \
 - Si un especialista no puede con su parte, lo de los demás se contesta igual y `warning` lo dice. Lo normal es que
   se atasque repitiendo la misma consulta: se corta a las 6 rondas (`Specialist.MAX_ROUNDS`).
 - En CPU tarda de unos 20 segundos a varios minutos: son varias llamadas al modelo por pregunta.
+- La respuesta se comprueba, pero no del todo: el verificador ve una cifra inventada, no una cifra buena en el
+  sitio equivocado, ni lo que falta en una lista.
+
+[fase-9.md](docs/fase-9.md) cuenta cómo está montado, lo que se midió con el modelo real (también frente al
+asistente) y las trampas.
 
 ### Observabilidad (OpenTelemetry + Grafana)
 

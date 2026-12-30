@@ -17,7 +17,7 @@ ejemplo son los de los maestros actuales: si los Excel cambian, cambian ellos.
   `mto-configuration/data`).
 - Para la fase 6, nada más: la imagen de Grafana LGTM (~2,9 GB) se descarga sola la primera vez.
 - Para la fase 7, Python 3 (para el Ollama falso de `tools/fake_ollama.py`).
-- Para la fase 5, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
+- Para las fases 5 y 9, [Ollama](https://ollama.com/download) con un modelo descargado (`ollama pull
   qwen3:8b`), o una clave de API de Anthropic para usar Claude (5.7). Los tests no necesitan ninguno.
 
 ### Los tests primero
@@ -715,3 +715,86 @@ los contenedores de Dev Services) arranca y acepta los mismos tokens.
 
 **Tests de la fase:** `SecurityApiTest` y `RealTokensTest` (y `AssistantServiceTest` y
 `GrpcExceptionMapperTest`, unitarios). Ninguno arranca Keycloak.
+
+---
+
+## Fase 9. Un equipo de agentes
+
+La guía, con lo que se midió y las trampas: [fase-9.md](fase-9.md). Con Ollama arrancado (5.1) y las funciones
+de la [preparación](#arrancar-en-dev-mode). Es más lento que el asistente: sin tarjeta gráfica, de unos 20
+segundos a varios minutos por pregunta.
+```bash
+team() { AS=${AS:-bob} api -X POST $B/api/team -H 'Content-Type: application/json' \
+           -d "$(jq -nc --arg q "$1" --arg c "${2:-}" '{question:$q, conversation:$c}')"; }
+```
+
+### 9.1 Una pregunta
+```bash
+team "¿Cuántos seccionadores hay en EP6?" | jq
+```
+```json
+{
+  "conversation": "0ae2fa07-…",
+  "question": "¿Cuántos seccionadores hay en EP6?",
+  "answer": "Hay 131 seccionadores en el paquete EP6.",
+  "warning": null,
+  "consulted": [{"specialist": "SECTIONING", "task": "¿Cuántos seccionadores hay en EP6?"}]
+}
+```
+El texto cambia de una vez a otra; la cifra, no. Se puede comprobar sin modelo:
+`api "$B/api/sectioning/disconnectors?ep=EP6" | jq length`.
+
+### 9.2 Varios especialistas
+```bash
+team "¿Cuántos postes HEB-260 hay en EP6, y cuántos aisladores?" | jq '{answer,consulted}'
+team "¿Cuántos seccionadores tiene el paquete con más perfiles?" | jq '{answer,consulted}'
+```
+- La primera son dos encargos sueltos, a `PROFILES` y a `SECTIONING`: 196 postes y 59 aisladores.
+- La segunda, dos encadenados: primero, qué paquete (EP6); después, sus seccionadores (131).
+
+### 9.3 Preguntas de seguimiento
+```bash
+C=$(team "¿Cuántos perfiles tiene la TRACK 1 de EP11A?" | jq -r .conversation | tr -d '\r')
+team "¿y en la 2?" "$C" | jq '{question,answer}'            # la pregunta, completa: TRACK 2 de EP11A. 201
+AS=alice team "¿y en la 2?" "$C" | jq '{question,answer}'   # para alice no hay nada antes: no sabe de qué va
+api -X DELETE $B/api/team/$C -o /dev/null -w '%{http_code}\n'                # 204
+```
+Mira siempre `question`: si no es lo que querías preguntar, la respuesta tampoco lo es.
+
+### 9.4 Lo mismo a los dos
+```bash
+Q="¿Qué función tiene el seccionador MOM-03 de EP11A y qué significa?"
+AS=bob api -X POST $B/api/assistant -H 'Content-Type: application/json' -d "{\"question\":\"$Q\"}" | jq -r .answer
+team "$Q" | jq -r .answer
+```
+La función es `LoadB/PP`. El asistente no puede consultar el catálogo; el equipo, sí.
+
+### 9.5 Los fallos
+Con el Ollama falso de 7.1 en lugar del de verdad:
+```bash
+echo ok > /tmp/modo.txt; team "hola" | jq -c '{status,type,detail}'
+# 422 /problems/question-not-understood: contesta un saludo, y eso no es un plan. En el falso, 2 peticiones
+
+echo sleep:5 > /tmp/modo.txt
+team "una" > /dev/null & sleep 1; team "otra" | jq -c '{status,type}'; wait
+# 503 /problems/assistant-busy, al momento
+```
+Y parándolo (Ctrl+C):
+```bash
+for i in 1 2 3 4 5; do team "hola" | jq -c '{status,type}'; done
+# primero assistant-unavailable; cuando 3 de las 4 últimas han fallado, assistant-paused
+```
+
+### 9.6 Quién puede
+```bash
+curl -s -X POST $B/api/team -H 'Content-Type: application/json' -d '{"question":"hola"}' | jq .status   # 401
+```
+Hace falta el rol `user`: alice y bob lo tienen.
+
+### 9.7 En Grafana
+En Tempo, `{ name = "POST /api/team" }`: la traza tiene un span por agente con modelo (`Coordinator.plan`,
+`SectioningSpecialist.investigate`…) y, dentro, sus herramientas. Se ve quién ha trabajado y cuánto ha tardado
+cada uno. La pregunta y la respuesta no están: `quarkus.langchain4j.tracing.include-*` sigue en `false`.
+
+**Tests de la fase:** `TeamServiceTest`, `TeamApiTest`, `SpecialistsTest`, `QueryToolsTest`, `FactCheckTest`,
+`ReviewTest`, `ConversationsTest` y `RealTokensTest`. Ninguno llama a un modelo.

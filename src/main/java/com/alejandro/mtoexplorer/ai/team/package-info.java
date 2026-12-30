@@ -1,11 +1,11 @@
 /**
- * Fase 9 (en curso). Un equipo de agentes que contesta preguntas sobre los maestros: un coordinador reparte
+ * Fase 9. Un equipo de agentes que contesta preguntas sobre los maestros: un coordinador reparte
  * la pregunta entre los especialistas, cada uno con sus herramientas, y un redactor une lo que encuentran. La
  * respuesta se comprueba con los datos y, si algo no sale de ellos, un corrector la arregla. Si la pregunta se
  * apoya en otra anterior, un intérprete la completa antes de nada.
  *
  * <pre>
- * TeamService → TeamWorkflow: [ Interpreter ] → Settle
+ * TeamService → TeamGate → TeamWorkflow: [ Interpreter ] → Settle
  *                             (si la conversación ya ha empezado)
  *               → Coordinator → Plan → [ NextTask → un especialista → WriteDown ] → [ Writer ]
  *                                     (una vuelta por encargo del plan)         (si hay varios hallazgos)

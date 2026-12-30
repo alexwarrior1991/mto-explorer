@@ -54,7 +54,7 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   Las siete de `MasterAssistant` (`PackageTools`, `ProfileTools`, `SectioningTools`) no cambian: una
   herramienta nueva va en otra clase. Lo que se puede contar o filtrar es un enum que implementa
   `QueryField`, con su HQL escrito en él; el texto del modelo entra solo como parámetro.
-- **Agentes** (fase 9, en curso): `ai/team/`. Cada agente es una interfaz con `@Agent` y `@RegisterAiService`
+- **Agentes** (README, «Equipo de agentes»; `docs/fase-9.md`): `ai/team/`. Cada agente es una interfaz con `@Agent` y `@RegisterAiService`
   **sin memoria** (`NoChatMemoryProviderSupplier`: por defecto la comparten todos los agentes y todas las
   peticiones), con sus herramientas en `@ToolBox`. Un modelo se equivoca al llamarlas: cada agente lleva
   `@HandleToolExecutionError`, `@HandleToolArgumentError` y `toolHallucinationStrategy`, los tres de
