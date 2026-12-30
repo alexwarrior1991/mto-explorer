@@ -32,6 +32,12 @@ Convenciones de todas las hojas:
 | `USOS_EN_TRACKS` | entero | `583` |
 | `REVISAR` | SI/NO | |
 
+⚠️ **`EPS` no es dónde se usa el código**: son los paquetes en los que aparece, también en sus leyendas.
+`EMT-2T` lista 11 y solo hay ménsulas de ese tipo en 7. El uso real se cuenta en `profile-master.xlsx`.
+
+⚠️ **189 de los 765 códigos no tienen descripción** en ningún idioma (40 de los 55 de `Sectioning`), y 28
+códigos están en más de una familia: `MP` es de `Anchorage` y de `Sectioning`.
+
 ### `NO_RECONOCIDO`
 Lo que el generador no supo mapear. Está en los **dos** maestros, con las mismas columnas.
 
@@ -84,6 +90,11 @@ Hojas que el explorador no lee: `LEEME`, `TIPOS`, `USO_TRACKS`, `DESCARTADOS`.
 | `HEIGHT_CANTILEVER_SUPPORT`, `POLE_GAUGE_LOCATION`, `RAIL_POLE_DISTANCE` | decimal | |
 | `ENABLED`, `REVISAR` | SI/NO | |
 | `HOJA_ORIGEN`, `FILA_ORIGEN` | texto, entero | Dónde estaba en el workbook de ingeniería |
+
+⚠️ **Una celda puede llevar varios códigos** separados por `|` (sin espacios): `S/A|A/S`. Pasa en
+`SECTIONING` (836 filas), `ANCHORAGE` (59) y `SECTIONING_FEEDING` (24). Cada parte es un código del
+catálogo de LOVs. Buscar `S/A` con un `=` encuentra 1856 perfiles; contando los compuestos son 2420,
+que es lo que dice `USOS_EN_TRACKS` en el catálogo.
 
 ⚠️ **`PROFILE_ID` no es único dentro de una vía**: hay 94 casos repetidos en el maestro real.
 Lo que identifica un perfil es **(`EP`, `VIA`, `ORDEN`)**, y es también lo que usan sus ménsulas.

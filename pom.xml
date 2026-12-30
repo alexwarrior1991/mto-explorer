@@ -131,6 +131,12 @@
             <groupId>io.quarkiverse.langchain4j</groupId>
             <artifactId>quarkus-langchain4j-anthropic</artifactId>
         </dependency>
+        <!-- Agentes (fase 9): @Agent y los flujos que los unen (secuencias, condiciones, bucles). Los
+             agentes usan el mismo modelo que el asistente. -->
+        <dependency>
+            <groupId>io.quarkiverse.langchain4j</groupId>
+            <artifactId>quarkus-langchain4j-agentic</artifactId>
+        </dependency>
 
         <!-- ===== Observabilidad (fase 6) =====
              Trazas, métricas y logs con un solo SDK de OpenTelemetry, que los empuja por OTLP. Las

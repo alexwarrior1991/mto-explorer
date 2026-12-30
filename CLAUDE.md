@@ -40,9 +40,9 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   `concurrentExecution = SKIP` y sus tiempos en `mto.jobs.*` (`"{…}"`), y en `%test` va en `"off"`
   (el test la llama a mano). Una tarea que bloquea es `void`; una reactiva devuelve `Uni<Void>` y no
   bloquea. `MastersImported` solo sale si algo se cargó.
-- **Asistente** (README, «Asistente»; `docs/fase-5.md`): `ai/MasterTools` es la misma capa que `api/`,
-  sin lógica: cada `@Tool` llama a un servicio y devuelve records planos (nunca entidades), pocos
-  (`MAX_PROFILES`), con una descripción que el modelo entienda y los opcionales en
+- **Asistente** (README, «Asistente»; `docs/fase-5.md`): `ai/tools` es la misma capa que `api/`,
+  sin lógica, con una clase por tema: cada `@Tool` llama a un servicio y devuelve records planos (nunca
+  entidades), pocos (`ToolSupport.MAX_ROWS`), con una descripción que el modelo entienda y los opcionales en
   `@P(required = false)`. Las herramientas bloquean (`VertxContextSupport.subscribeAndAwait`), así que
   el asistente se llama desde un worker: el recurso devuelve un tipo normal, no un `Uni`.
   `MasterAssistant` es `@ApplicationScoped` (la memoria dura entre peticiones), su `@SystemMessage` no
@@ -51,6 +51,69 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   proveedor es `mto.ai.provider` (de él sale `quarkus.langchain4j.chat-model.provider`, que es de
   build); uno nuevo es un valor más de `AiProvider`, con su propiedad de modelo y su consejo. Los tests
   no llaman a ningún modelo: `ScriptedChatModel`.
+  Las siete de `MasterAssistant` (`PackageTools`, `ProfileTools`, `SectioningTools`) no cambian: una
+  herramienta nueva va en otra clase. Lo que se puede contar o filtrar es un enum que implementa
+  `QueryField`, con su HQL escrito en él; el texto del modelo entra solo como parámetro.
+- **Agentes** (README, «Equipo de agentes»; `docs/fase-9.md`): `ai/team/`. Cada agente es una interfaz con `@Agent` y `@RegisterAiService`
+  **sin memoria** (`NoChatMemoryProviderSupplier`: por defecto la comparten todos los agentes y todas las
+  peticiones), con sus herramientas en `@ToolBox`. Un modelo se equivoca al llamarlas: cada agente lleva
+  `@HandleToolExecutionError`, `@HandleToolArgumentError` y `toolHallucinationStrategy`, los tres de
+  `ToolErrors` (sin los dos últimos, un valor fuera de un enum o una herramienta inventada tira la pregunta). Un
+  parámetro obligatorio de una herramienta se comprueba con `ToolSupport.required`. Llevan `@Retry`; el
+  `@Bulkhead` y el `@CircuitBreaker` van a la entrada del equipo. La clave de Fault Tolerance es
+  `"…ProfileSpecialist$$QuarkusAgentImpl/investigate"`. Un agente solo compila si otro agente da valor a sus
+  parámetros o lo inyecta un bean **que se use**; que lo inyecte un test lo esconde. Un especialista nuevo se
+  añade a `SpecialistsTest.Who`. Las listas de un agente llevan total y tope, y fallan si el sitio no existe:
+  por eso el de seccionamiento no usa `SectioningTools`. Un filtro que no encuentra nada tampoco da un 0: dice
+  cuántos hay sin filtrar y qué valores tienen (`SearchScope.explainNone`), o el modelo contesta «no hay». Lo
+  que tiene nombre se puede buscar por él (`NAME`, `PROFILE_ID`): sin eso, el modelo contestó que un seccionador
+  no tenía poste. Lo que un modelo tendería a deducir se le dice: cuántas filas faltan, aunque sean 0
+  (`notShown`), y con una frase, no con un null, lo que no está (`CatalogTools.NO_DESCRIPTION`,
+  `DisconnectorRepository.NO_POLE`). Dónde se usa un código se cuenta en los perfiles (`LovFamily`), nunca con
+  la columna `EPS` del catálogo.
+  El **flujo** es `TeamWorkflow`: el `Coordinator` (sin herramientas) devuelve un `Plan`, una lista **ordenada**
+  de encargos; un `@LoopAgent` hace uno por vuelta, y el `Writer` une lo encontrado, solo si hay más de un
+  hallazgo (con uno, copiarlo tarda y puede estropear una cifra). Cada especialista recibe un `Briefing`: solo
+  su encargo, y no la pregunta entera, o contesta por los demás. Si todo es para uno, la pregunta tal cual: al
+  reescribirla se pierden matices («qué vanos» pasó a «cuántos»). Y un encargo encadenado (`usesPrevious`)
+  recibe la pregunta y lo averiguado, y no la frase del plan, que se escribió antes de que se averiguara nada y
+  lleva inventado lo que faltaba. Las condiciones de un `@ConditionalAgent` son **excluyentes**: con dos ciertas
+  lanza los agentes en paralelo y en hilos ajenos a Quarkus. Un parámetro que nadie ha dejado en el
+  `AgenticScope` es una excepción, no un null: lo que puede faltar se lee de él. `maxIterations` corta sin
+  avisar: lo que da vueltas al bucle se limita antes (`Plan.MAX_TASKS`).
+  Lo que un modelo devuelve como objeto lleva `@OutputGuardrails`, que pide otro sin citar la respuesta;
+  `PlanGuardrail` comprueba además que los encargos nombran los mismos paquetes que la pregunta, y que qué
+  significa algo se le pregunta al catálogo. Es una lista de cosas y no un campo por cosa, porque un modelo
+  rellena los campos que sobran («no aplica»). Cada campo lleva `@JsonProperty(required = true)`, y no contestar
+  tiene que decirse (`offTopic`): un `{}` o una lista vacía son la salida fácil, y el modelo la usa. Ollama hace
+  escribir los campos por orden **alfabético**, no el del esquema, y un modelo decide cada uno con lo ya
+  escrito: el nombre importa (`usesPrevious` va tras `task`). Un especialista nuevo: un valor en `Specialist`,
+  su sitio y su condición en `TeamWorkflow.WhoeverItIsFor` y su línea en las instrucciones del `Coordinator`. Un
+  cambio en las instrucciones se prueba con el modelo real: los tests no saben si reparte o redacta bien.
+  La **entrada** es `TeamService` → `TeamGate` → `TeamWorkflow`, desde `api/TeamResource`. `TeamGate` lleva el
+  `@Bulkhead` y el `@CircuitBreaker` (cuentan preguntas; el `@Retry`, en cada agente) y saca la excepción original
+  de las que la envuelven: `skipOn` mira su clase. Lo que está en `skipOn` cuenta como un acierto. Los fallos los
+  traduce `ModelFailures`, el mismo del asistente. Qué se salva si falla un agente lo decide
+  `TeamWorkflow.recover` (`@ErrorHandler`), por el nombre del agente: el de un especialista es el de su `Specialist`.
+  Un fallo del modelo no se salva nunca con un especialista: es un 503. Un especialista nuevo lleva
+  `maxToolCallingRoundTrips = Specialist.MAX_ROUNDS`. La API no enseña `Finding.data`.
+  El **verificador** es Java, no un modelo: `FactCheck` busca cada cifra, PK, vía y código de la respuesta en lo
+  que devolvieron las herramientas (`Finding.data`; por eso un especialista devuelve `Result<String>`), nunca en
+  los hallazgos, que los ha escrito un modelo. Mira que el dato esté, no que esté bien colocado, ni lo que
+  falta. Si algo no está, `Corrector` la escribe otra vez, dos vueltas como mucho, y lo que siga mal, o lo que
+  no cabe en el contexto del modelo (`Review.MAX_DATA`), sale en `TeamAnswer.warning`. Un JSON sin redactar va
+  al `Writer`: el corrector lo copiaba otra vez. Un aviso falso también es un error: antes de endurecer una
+  regla, se pasa por respuestas reales. En una plantilla Qute, un campo de un record no se puede llamar `raw` ni
+  `safe`: existen en cualquier valor y lo tapan sin avisar.
+  Las **preguntas de seguimiento** las completa el `Interpreter`, el único agente que ve la conversación; los
+  demás reciben una pregunta completa y no saben que la hay. Lo que escribe solo se usa si la pregunta no se
+  entendía sola (`dependsOnPrevious`), y `InterpretationGuardrail` pide otra si añade un número que nadie ha
+  dicho, si sigue a medias, si se deja el paquete o si cambia «cuáles» por «cuántos». La pregunta completa sale
+  en `TeamAnswer.question`: hay que enseñársela al usuario. La memoria es `Conversations` y guarda solo la
+  última pregunta, completa: con varias, el modelo se agarraba a la primera. Está en memoria y con tope; no es
+  la de LangChain4j, y su clave es `AssistantService.memoryId(usuario, id)`. Un «gracias» no pasa por él
+  (`TeamWorkflow.IfItFollowsAnother.COURTESY`): repetía la pregunta anterior. Un cambio en el intérprete se mide
+  con el modelo real y con preguntas que no se hayan usado para ajustarlo.
 - **Observabilidad** (README, «Observabilidad»; `docs/fase-6.md`): OpenTelemetry con el puente de
   Micrometer (`quarkus-micrometer-opentelemetry`): trazas, métricas y logs salen por OTLP, no hay
   `/q/metrics`. `observability/` escucha eventos (`MastersImported`, `ToolExecutedEvent`); nadie la
@@ -85,7 +148,7 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   algo, `@RolesAllowed(Roles.…)`; lo vigila `SecurityApiTest`. Un `@GrpcService` nuevo lleva
   `@Authenticated`: `deny-unannotated-endpoints` no le afecta. Los roles son las constantes de `Roles`.
   El usuario se saca de `SecurityIdentity` en el recurso y se pasa al servicio como parámetro; la
-  memoria del asistente va siempre con `AssistantService.memoryId(usuario, id)`. Un 401 lleva
+  memoria del asistente, y la del equipo, va siempre con `AssistantService.memoryId(usuario, id)`. Un 401 lleva
   `WWW-Authenticate` y no dice por qué no vale el token. Los tests no arrancan Keycloak: cada clase que
   llama a la API o a gRPC lleva `@TestSecurity`, y los tokens de verdad solo en `RealTokensTest`.
 

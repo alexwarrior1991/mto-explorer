@@ -589,3 +589,5 @@ c() { curl -s -o /dev/null -w "%{http_code}\n" "$@"; }
 - Swagger UI tiene el botón *Authorize*.
 - README («Plan», una sección «Seguridad», la tabla de tests y `MTO_OIDC_URL`), CLAUDE.md (una regla) y
   `docs/probar.md` (una sección «Fase 8») al día, como en las fases anteriores.
+
+Siguiente: [fase 9](fase-9.md), un equipo de agentes.

@@ -118,7 +118,7 @@ class AssistantServiceTest {
         AssistantBusyException e = assertThrows(AssistantBusyException.class,
                 () -> service(assistant, AiProvider.OLLAMA, "qwen3:8b").ask("bob", null, "hola"));
 
-        assertEquals(AssistantService.BUSY_RETRY_AFTER, e.retryAfter());
+        assertEquals(ModelFailures.BUSY_RETRY_AFTER, e.retryAfter());
     }
 
     @Test

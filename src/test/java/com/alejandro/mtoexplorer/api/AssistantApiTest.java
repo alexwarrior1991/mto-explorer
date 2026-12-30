@@ -69,9 +69,10 @@ class AssistantApiTest {
 
         ChatRequest first = model.requests().getFirst();
         assertTrue(first.messages().getFirst() instanceof SystemMessage);
-        List<String> tools = first.toolSpecifications().stream().map(ToolSpecification::name).toList();
-        assertTrue(tools.containsAll(List.of("executionPackages", "tracks", "quality", "profile", "profiles",
-                "disconnectors", "sectionInsulators")), tools::toString);
+        // Exactamente estas siete: las herramientas del equipo de agentes (fase 9) no son para él.
+        assertEquals(List.of("disconnectors", "executionPackages", "profile", "profiles", "quality",
+                        "sectionInsulators", "tracks"),
+                first.toolSpecifications().stream().map(ToolSpecification::name).sorted().toList());
     }
 
     @Test

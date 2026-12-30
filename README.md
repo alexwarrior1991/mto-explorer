@@ -68,6 +68,7 @@ Cada fase deja algo funcionando y con tests. La guía de cada una, paso a paso, 
 | 6 | Ver por dentro lo anterior: trazas, métricas y logs en Grafana | OpenTelemetry y el puente de Micrometer, Dev Service de Grafana LGTM, `@WithSpan` y el `Tracer`, un `Sampler` propio, `MeterRegistry` (`Counter`, `Timer`, `Gauge`), los eventos CDI de LangChain4j, el contexto de Vert.x, exportadores en memoria para los tests | [fase-6.md](docs/fase-6.md) |
 | 7 | Que el asistente aguante a un modelo que falla: una pregunta a la vez, reintentar lo pasajero, dejar de llamar a quien no contesta | SmallRye Fault Tolerance (`@Bulkhead`, `@Retry`, `@CircuitBreaker`; por qué no `@Timeout`), excepciones reintentables de LangChain4j, configuración por método, métricas `ft.*`, `CircuitBreakerMaintenance` en los tests | [fase-7.md](docs/fase-7.md) |
 | 8 | Que no cualquiera pueda hacer cualquier cosa: leer con sesión, recargar y pausar solo los administradores, cada conversación del asistente de quien la empieza | OIDC con `quarkus-oidc` (*bearer token*), Dev Services de Keycloak, `@Authenticated` y `@RolesAllowed`, `deny-unannotated-endpoints`, `SecurityIdentity`, 401/403 en problem+json y en gRPC, `@TestSecurity` y `OidcWiremockTestResource` | [fase-8.md](docs/fase-8.md) |
+| 9 | Preguntar a un equipo de agentes: uno reparte, varios consultan, otro redacta y Java comprueba la respuesta con los datos | `quarkus-langchain4j-agentic` (`@Agent`, `@SequenceAgent`, `@ConditionalAgent`, `@LoopAgent`, `AgenticScope`, `@ErrorHandler`), respuestas que son objetos, `@OutputGuardrails`, agentes sin modelo, no fiarse de un modelo | [fase-9.md](docs/fase-9.md) |
 
 ## Estructura
 
@@ -108,9 +109,19 @@ Por capas: cada una solo conoce la de debajo.
                   calidad, y JobMonitor / JobControl para verlas y pausarlas desde /api/jobs
 
   ai/             el asistente (fase 5): MasterAssistant (@RegisterAiService, con su tolerancia a
-                  fallos de la fase 7), sus herramientas (MasterTools, @Tool sobre los servicios) y
-                  AssistantService (conversaciones, y fallos → AssistantUnavailableException,
-                  AssistantBusyException o AssistantPausedException). Se usa desde api/
+                  fallos de la fase 7), sus herramientas (ai/tools, @Tool sobre los servicios) y
+                  AssistantService (conversaciones). ModelFailures convierte los fallos en
+                  AssistantUnavailableException, AssistantBusyException o
+                  AssistantPausedException, también los del equipo. Se usa desde api/
+  ai/team/        el equipo de agentes (fase 9): TeamService, la entrada;
+                  TeamGate, su tolerancia a fallos; TeamWorkflow, el flujo; Coordinator, que
+                  reparte la pregunta en un Plan; los
+                  especialistas: ProfileSpecialist (perfiles y ménsulas), SectioningSpecialist
+                  (seccionadores y aisladores) y CatalogSpecialist (qué significa un código
+                  y dónde se usa); y Writer, que une lo que encuentran. FactCheck comprueba, sin
+                  modelo, que las cifras y los códigos de la respuesta están en los datos, y
+                  Corrector la escribe otra vez si no. Interpreter completa las preguntas de
+                  seguimiento con lo que recuerda Conversations. Se usa desde api/ (/api/team)
 
   observability/  trazas y métricas propias (fase 6): ImportSampler (qué spans no se guardan),
                   ImportMetrics y AssistantMetrics (escuchan eventos, no los llama nadie) e
@@ -236,9 +247,14 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   de sistema (contestar en español y solo con lo que digan las herramientas) y la memoria por
   conversación (`@MemoryId`). Es `@ApplicationScoped`: con el `@RequestScoped` por defecto, la
   memoria se borraría en cada petición.
-- **`MasterTools`**: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
+- **`ai/tools`**, una clase por tema. `PackageTools`, `ProfileTools` y `SectioningTools`: siete `@Tool` (paquetes, vías, calidad, ficha y búsqueda de perfiles,
   seccionadores y aisladores) que llaman a los servicios y devuelven records planos. Son bloqueantes:
   esperan a los servicios con `VertxContextSupport.subscribeAndAwait`, en el worker de la petición.
+- En el mismo paquete, pero **no** para este asistente, están las del equipo de agentes (fase 9):
+  `ProfileQueryTools` y `CantileverQueryTools` (contar por un campo, buscar por un valor, buscar por una
+  medida), `SectioningQueryTools` (contar y listar, con el poste de cada seccionador) y `CatalogTools` (qué significa un código y dónde se usa). El campo es
+  siempre un enum (`repository/criteria/ProfileField`…): el modelo elige una constante, nunca escribe
+  HQL. Un paquete o una vía que no existe es un error, no un 0.
 - Una herramienta que falla no rompe la petición: el «No existe …» vuelve al modelo, que se lo dice
   al usuario (`MasterAssistant.toolFailed`, `@HandleToolExecutionError`).
 - Con Ollama apagado o el modelo sin descargar: **503** `/problems/assistant-unavailable`, con el
@@ -253,6 +269,38 @@ curl -s -X POST localhost:8090/api/assistant -H 'Content-Type: application/json'
   defecto `claude-haiku-5-5`). ⚠️ Lo que devuelven las herramientas sale de la máquina, y la aplicación
   lo avisa al arrancar. El proveedor es una propiedad de build: se cambia reiniciando.
   [fase-5.md](docs/fase-5.md), paso 8.
+
+### Equipo de agentes
+
+`POST /api/team` recibe lo mismo que `/api/assistant`, para poder hacer la misma pregunta a los dos. Aquí la
+contesta un equipo: se reparte entre especialistas y se comprueba, sin modelo, que lo que dice la respuesta está
+en los datos.
+
+```bash
+curl -s -X POST localhost:8090/api/team -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(tools/token.sh bob)" \
+  -d '{"question":"¿Cuántos seccionadores hay en EP6?"}' | jq
+```
+
+| Campo | Qué es |
+|---|---|
+| `answer` | La respuesta |
+| `question` | Lo que se ha entendido. En una pregunta de seguimiento («¿y en EP7?»), la pregunta completa: si no es la que querías hacer, la respuesta tampoco |
+| `warning` | Por qué no fiarse del todo: algo no está en los datos consultados, o una parte se ha quedado sin averiguar. `null` si todo cuadra |
+| `consulted` | A quién se ha preguntado y qué, en orden |
+| `conversation` | Para seguir preguntando; `DELETE /api/team/{conversation}` la olvida. Se recuerda solo la última pregunta |
+
+- Los fallos del modelo son los mismos **503** que en el asistente. Uno es propio: **422**
+  `/problems/question-not-understood`, si ni repitiéndolo sale un plan que valga. No falla nada: hay que escribir
+  la pregunta de otra forma.
+- Si un especialista no puede con su parte, lo de los demás se contesta igual y `warning` lo dice. Lo normal es que
+  se atasque repitiendo la misma consulta: se corta a las 6 rondas (`Specialist.MAX_ROUNDS`).
+- En CPU tarda de unos 20 segundos a varios minutos: son varias llamadas al modelo por pregunta.
+- La respuesta se comprueba, pero no del todo: el verificador ve una cifra inventada, no una cifra buena en el
+  sitio equivocado, ni lo que falta en una lista.
+
+[fase-9.md](docs/fase-9.md) cuenta cómo está montado, lo que se midió con el modelo real (también frente al
+asistente) y las trampas.
 
 ### Observabilidad (OpenTelemetry + Grafana)
 
@@ -298,6 +346,10 @@ anida siempre igual, `Retry(CircuitBreaker(Bulkhead(chat)))`.
 | Una pregunta a la vez | `@Bulkhead` (`mto.ai.max-concurrent`, `MTO_AI_MAX_CONCURRENT`, 1) | Llega una pregunta mientras el modelo contesta otra | **503** `/problems/assistant-busy` al momento, `Retry-After: 10` |
 | Reintentar lo pasajero | `@Retry` (2 reintentos, 1 s ± 0,5 s, 5 min como mucho) | `RetriableException` de LangChain4j: 429, 5xx, timeout del proveedor | 200 si un reintento sale bien; si no, el 503 `assistant-unavailable` de siempre |
 | Dejar de llamar a quien no contesta | `@CircuitBreaker` (3 fallos de 4; `mto.ai.circuit-open-seconds`, 30 s) | Varios fallos seguidos (Ollama apagado, saturado) | **503** `/problems/assistant-paused` al momento, sin llegar al modelo, `Retry-After: 30` |
+
+El equipo de agentes (fase 9) lleva lo mismo repartido: el `@Bulkhead` y el `@CircuitBreaker` en `TeamGate.run`,
+que cuentan preguntas, y el `@Retry` en cada agente, para no repetir lo que ya han hecho los demás. Son otro
+bulkhead y otro circuito: una pregunta al asistente y otra al equipo sí pueden coincidir.
 
 - **No se reintenta** lo que repetir no arregla (`NonRetriableException`: modelo sin descargar, clave
   mala), ni Ollama apagado (`ProcessingException`: para eso está el circuito). LangChain4j ya repite
@@ -389,7 +441,13 @@ roles.
 | Tareas | `MasterWatchJobTest`, `QualitySnapshotJobTest`, `QualityHistoryApiTest` (y `QualityHistoryServiceTest`, `DataDirMissingTest`, `JobMonitorTest`, unitarios) | `@QuarkusTest` con las tareas en `"off"`: el test llama al método `@Scheduled` cuando quiere |
 | Scheduler encendido | `JobApiTest` | `@TestProfile` que programa las tareas con intervalos largos, para ver `nextRun`, pausar y reanudar |
 | Herramientas del asistente | `MasterToolsTest` (y `MasterAssistantTest`, unitario) | `@QuarkusTest` llamando a cada `@Tool` directamente, sin modelo |
+| Herramientas de contar, medir y catálogo | `QueryToolsTest` | Igual, y una vuelta por cada constante de los enums de campos (`@ParameterizedTest`): su HQL es texto y el compilador no lo comprueba |
 | Asistente | `AssistantApiTest` (y `AssistantServiceTest`, unitario) | `ScriptedChatModel`: un `ChatModel` falso (`@Alternative @Priority(1)`) con un guion por test, que pide herramientas de verdad o simula que Ollama falla. Ningún test necesita Ollama ni una clave de Anthropic |
+| Agentes | `SpecialistsTest` | Todos los especialistas pasan por lo mismo. `ScriptedChatModel` haciendo de modelo que se equivoca: argumentos que no valen, un obligatorio olvidado, una herramienta inventada |
+| El equipo | `TeamServiceTest` | A quién llega la pregunta y qué parte ve cada uno, que trabajan de uno en uno, los encargos encadenados, qué recibe el redactor y cuándo no hace falta, qué pasa si el plan no vale, qué se corrige y qué se avisa, qué se salva si falla uno, las preguntas de seguimiento, que una conversación solo la ve su usuario, y dos preguntas a la vez sin mezclarse |
+| El equipo por HTTP | `TeamApiTest` | Qué se ve de él, cada fallo con su código, el circuito, dos preguntas a la vez, y que la traza dice quién ha trabajado pero no de qué se ha hablado |
+| La memoria del equipo | `ConversationsTest` | Que las conversaciones no se mezclan, qué se recuerda de cada una y sus topes |
+| El verificador | `FactCheckTest` | Qué se da por comprobado (redondeos, miles, un PK escrito de otra forma) y qué no (una vía, un código parecido, una cifra) |
 | Tolerancia a fallos | `AssistantFaultToleranceTest` | `ScriptedChatModel` con pasos que fallan (`fail`) o esperan a que el test los suelte (`answerWhenReleased`, para tener dos preguntas a la vez) + `CircuitBreakerMaintenance.resetAll()` en el `@BeforeEach` de cada test que pregunta: el circuito es uno para toda la aplicación. En `%test` los reintentos no esperan y el circuito se cierra en 1 s |
 | Seguridad | `SecurityApiTest` | `@TestSecurity(user, roles)`: la identidad sin token ni Keycloak (en `%test`, OIDC está apagado). La llevan todas las clases que llaman a la API; esta prueba quién no puede, y vigila los endpoints que se añadan |
 | Tokens de verdad | `RealTokensTest` | `@TestProfile` que enciende OIDC + `OidcWiremockTestResource`: un servidor OIDC falso que firma tokens. Un token inventado, el token por gRPC, y dos usuarios en la misma conversación |

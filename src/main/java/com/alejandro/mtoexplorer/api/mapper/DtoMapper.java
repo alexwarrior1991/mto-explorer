@@ -1,6 +1,8 @@
 package com.alejandro.mtoexplorer.api.mapper;
 
 import com.alejandro.mtoexplorer.ai.Answer;
+import com.alejandro.mtoexplorer.ai.team.TeamAnswer;
+import com.alejandro.mtoexplorer.ai.team.TeamReply;
 import com.alejandro.mtoexplorer.api.dto.AnswerDto;
 import com.alejandro.mtoexplorer.api.dto.CantileverDto;
 import com.alejandro.mtoexplorer.api.dto.DisconnectorDto;
@@ -43,6 +45,7 @@ import com.alejandro.mtoexplorer.api.dto.ImportEventDto;
 import com.alejandro.mtoexplorer.imports.event.ImportEvent;
 import com.alejandro.mtoexplorer.api.dto.JobDto;
 import com.alejandro.mtoexplorer.api.dto.QualitySnapshotDto;
+import com.alejandro.mtoexplorer.api.dto.TeamAnswerDto;
 import com.alejandro.mtoexplorer.entity.QualitySnapshot;
 import com.alejandro.mtoexplorer.jobs.JobRun;
 import com.alejandro.mtoexplorer.jobs.JobStatus;
@@ -188,6 +191,12 @@ public final class DtoMapper {
     public static ImportEventDto toDto(ImportEvent e) {
         FileImportResult r = e.result();
         return new ImportEventDto(e.at(), r.master(), r.file(), r.status().name(), r.rows(), r.durationMs(), r.detail());
+    }
+
+    public static TeamAnswerDto toDto(TeamReply reply) {
+        TeamAnswer a = reply.answer();
+        return new TeamAnswerDto(reply.conversation(), a.question(), a.text(), a.warning(), a.findings().stream()
+                .map(f -> new TeamAnswerDto.ConsultedDto(f.specialist().name(), f.task())).toList());
     }
 
     public static AnswerDto toDto(Answer a) {

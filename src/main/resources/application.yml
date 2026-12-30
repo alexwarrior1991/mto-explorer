@@ -183,6 +183,13 @@ quarkus:
       circuit-breaker:
         delay: ${mto.ai.circuit-open-seconds}
         delay-unit: seconds
+    # El equipo (fase 9) es otra puerta al mismo modelo. TeamGate es una clase normal: su clave es su nombre.
+    "com.alejandro.mtoexplorer.ai.team.TeamGate/run":
+      bulkhead:
+        value: ${mto.ai.max-concurrent}
+      circuit-breaker:
+        delay: ${mto.ai.circuit-open-seconds}
+        delay-unit: seconds
 
   # --- Seguridad (fase 8) --------------------------------------------------------
   # Sin quarkus.oidc.auth-server-url, en quarkus:dev Dev Services levanta Keycloak (realm quarkus,
@@ -227,6 +234,35 @@ quarkus:
       tenant-enabled: false
     fault-tolerance:
       "com.alejandro.mtoexplorer.ai.MasterAssistant$$QuarkusImpl/chat":
+        retry:
+          delay: 0
+          jitter: 0
+      # Un agente (fase 9): la clase generada es otra, $$QuarkusAgentImpl.
+      "com.alejandro.mtoexplorer.ai.team.ProfileSpecialist$$QuarkusAgentImpl/investigate":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.SectioningSpecialist$$QuarkusAgentImpl/investigate":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.CatalogSpecialist$$QuarkusAgentImpl/investigate":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.Interpreter$$QuarkusAgentImpl/interpret":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.Coordinator$$QuarkusAgentImpl/plan":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.Writer$$QuarkusAgentImpl/write":
+        retry:
+          delay: 0
+          jitter: 0
+      "com.alejandro.mtoexplorer.ai.team.Corrector$$QuarkusAgentImpl/correct":
         retry:
           delay: 0
           jitter: 0
