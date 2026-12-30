@@ -756,7 +756,7 @@ team "¿Cuántos seccionadores tiene el paquete con más perfiles?" | jq '{answe
 ```bash
 C=$(team "¿Cuántos perfiles tiene la TRACK 1 de EP11A?" | jq -r .conversation | tr -d '\r')
 team "¿y en la 2?" "$C" | jq '{question,answer}'            # la pregunta, completa: TRACK 2 de EP11A. 201
-AS=alice team "¿y en la 2?" "$C" | jq '{question,answer}'   # para alice no hay nada antes: no sabe de qué va
+AS=alice team "¿y en la 2?" "$C" | jq '{question,answer}'   # para alice no hay nada antes: no la entiende
 api -X DELETE $B/api/team/$C -o /dev/null -w '%{http_code}\n'                # 204
 ```
 Mira siempre `question`: si no es lo que querías preguntar, la respuesta tampoco lo es.

@@ -408,7 +408,32 @@ y preguntas de respuesta conocida, y se repite al tocar unas instrucciones.
 
 ## Paso 10. ¿Merece la pena el equipo?
 
-_Midiéndose: las mismas preguntas al asistente y al equipo, con el modelo real._
+Las mismas ocho preguntas a los dos, con `qwen3:8b` en una máquina de 4 CPU sin tarjeta gráfica, y la respuesta
+correcta sacada con SQL. Una pasada de cada una, así que el tiempo es orientativo:
+
+| Pregunta | Correcto | Asistente | Equipo |
+|---|---|---|---|
+| ¿Cuántos seccionadores hay en EP6? | 131 | ❌ 503, se agota el tiempo (501 s) | ✅ 131 s |
+| ¿Cuántos seccionadores tiene el paquete con más perfiles? | EP6, 131 | ❌ 503, se agota el tiempo (388 s) | ✅ 153 s |
+| ¿Qué función tiene MOM-03 de EP11A y qué significa? | `LoadB/PP` y su descripción | ❌ «No existe» (39 s) | ✅ 107 s |
+| ¿Cuántos postes HEB-260 hay en EP6, y cuántos aisladores? | 196 y 59 | ❌ «No hay información» (39 s) | ✅ 72 s |
+| ¿Cuál es el vano más largo de EP11A y en qué perfil está? | 64,2 m, en dos perfiles | ❌ Se lo inventa (143 s) | ✅ Los dos (131 s) |
+| ¿Qué significa EMT-2T y en qué paquetes se usa? | 7 paquetes | ➖ Dice que no lo sabe (8 s) | ✅ 61 s |
+| ¿Cuántas ménsulas hay en EP5? | 1033 | ✅ **9 s** | ✅ 29 s |
+| ¿Qué tiempo hace en Barcelona? | No va de esto | ✅ 6 s | ✅ 3 s |
+
+_Midiéndose: los dos 503 del asistente, con un límite de 30 minutos en vez de 3._
+
+**La mayor parte de la diferencia son las herramientas del paso 1**, no el número de agentes. El asistente no
+puede contar por tipo de poste, ver un vano ni mirar el catálogo. Con las herramientas nuevas contestaría más de
+estas preguntas; cuántas, no se ha medido. Lo que añade el equipo:
+- **Reparte**: las preguntas de dos partes, y las encadenadas, donde una parte necesita la otra.
+- **Comprueba**: el vano inventado del asistente llegó sin ningún aviso.
+- **Dice lo que ha entendido** y a quién ha preguntado.
+
+Y lo que cuesta: más tiempo en lo sencillo (29 s frente a 9), más llamadas al modelo (más dinero, si es de pago)
+y mucho más código que mantener. **Para una pregunta que el asistente ya contesta bien, el equipo sobra.** Un
+equipo tiene sentido cuando las preguntas cruzan temas y una respuesta falsa sale cara.
 
 ---
 
