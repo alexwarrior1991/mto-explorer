@@ -21,6 +21,8 @@ import java.time.temporal.ChronoUnit;
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class)
 public interface Corrector {
 
+    String NAME = "corrector";
+
     @SystemMessage("""
             Eres el corrector de un equipo que contesta preguntas sobre los maestros de infraestructura
             ferroviaria (catenaria) de MTO. Recibes una pregunta, la respuesta que se ha escrito, qué está mal
@@ -49,7 +51,7 @@ public interface Corrector {
             {result}
             {/for}
             """)
-    @Agent(description = "Corrige lo que una respuesta dice y no está en los datos", outputKey = "text")
+    @Agent(name = Corrector.NAME, description = "Corrige lo que una respuesta dice y no está en los datos", outputKey = "text")
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,
             maxDuration = 5, durationUnit = ChronoUnit.MINUTES,
             retryOn = RetriableException.class, abortOn = NonRetriableException.class)

@@ -1,19 +1,14 @@
 package com.alejandro.mtoexplorer.ai;
 
 import com.alejandro.mtoexplorer.config.ExplorerConfig;
-import dev.langchain4j.exception.LangChain4jException;
 import io.quarkiverse.langchain4j.ChatMemoryRemover;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
-import jakarta.ws.rs.ProcessingException;
 import org.eclipse.microprofile.config.Config;
-import org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException;
-import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException;
 import org.jboss.logging.Logger;
 
 import java.net.URLEncoder;
-import java.time.Duration;
 import java.util.UUID;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -21,7 +16,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /**
  * Lo que hay alrededor de {@link MasterAssistant}: abrir una conversación si no viene ninguna,
  * olvidarla, y convertir los fallos del modelo y de su tolerancia a fallos (fase 7) en excepciones de
- * negocio: {@link AssistantUnavailableException}, {@link AssistantBusyException} y
+ * negocio ({@link ModelFailures}): {@link AssistantUnavailableException}, {@link AssistantBusyException} y
  * {@link AssistantPausedException}. Las de Fault Tolerance no salen de aquí: {@code api/} no sabe que
  * existen.
  *
@@ -38,36 +33,21 @@ public class AssistantService {
 
     private static final Logger LOG = Logger.getLogger(AssistantService.class);
 
-    /**
-     * Cuándo volver a preguntar si el modelo está ocupado. No se sabe cuánto le queda a la pregunta
-     * que está contestando (en CPU, de segundos a minutos): es una sugerencia, no una promesa.
-     */
-    static final Duration BUSY_RETRY_AFTER = Duration.ofSeconds(10);
-
     private final MasterAssistant assistant;
-    private final AiProvider provider;
-    private final String model;
-    private final Duration circuitOpen;
+    private final ModelFailures failures;
 
-    /**
-     * El modelo se lee de la propiedad de su proveedor ({@link AiProvider#modelProperty()}) con la API
-     * de MicroProfile Config: con {@code @ConfigProperty} habría que inyectar las dos, y la del
-     * proveedor que no se usa no dice nada.
-     */
     AssistantService(MasterAssistant assistant, ExplorerConfig explorerConfig, Config config) {
         this.assistant = assistant;
-        this.provider = explorerConfig.ai().provider();
-        this.model = config.getValue(provider.modelProperty(), String.class);
-        this.circuitOpen = Duration.ofSeconds(explorerConfig.ai().circuitOpenSeconds());
+        this.failures = new ModelFailures(explorerConfig, config);
     }
 
     /** Que se vea al arrancar qué modelo contesta y si los datos salen de la máquina. */
     void logProvider(@Observes StartupEvent event) {
-        if (provider == AiProvider.OLLAMA) {
-            LOG.infof("Asistente: Ollama, modelo %s (en esta máquina)", model);
+        if (failures.provider() == AiProvider.OLLAMA) {
+            LOG.infof("Asistente: Ollama, modelo %s (en esta máquina)", failures.model());
         } else {
             LOG.warnf("Asistente: %s, modelo %s. Lo que devuelven las herramientas sale de esta máquina",
-                    provider.configName(), model);
+                    failures.provider().configName(), failures.model());
         }
     }
 
@@ -82,15 +62,8 @@ public class AssistantService {
         String id = conversation == null || conversation.isBlank() ? UUID.randomUUID().toString() : conversation;
         try {
             return new Answer(id, assistant.chat(memoryId(user, id), question));
-        } catch (BulkheadException e) {
-            throw new AssistantBusyException(BUSY_RETRY_AFTER, e);
-        } catch (CircuitBreakerOpenException e) {
-            throw new AssistantPausedException(provider, model, circuitOpen, e);
-        } catch (LangChain4jException | ProcessingException e) {
-            // LangChain4jException: el proveedor ha contestado con un error (modelo no descargado,
-            // clave mala, sin herramientas…). ProcessingException: no se ha podido hablar con él
-            // (Ollama apagado, sin red, timeout).
-            throw new AssistantUnavailableException(provider, model, e);
+        } catch (RuntimeException e) {
+            throw failures.translate(e);
         }
     }
 

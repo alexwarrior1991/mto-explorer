@@ -75,6 +75,8 @@ class SecurityApiTest {
     void theAssistantNeedsTheUserRole() {
         forbidden(given().contentType(ContentType.JSON).body(Map.of("question", "hola")).post("/api/assistant"));
         forbidden(given().delete("/api/assistant/c1"));
+        forbidden(given().contentType(ContentType.JSON).body(Map.of("question", "hola")).post("/api/team"));
+        forbidden(given().delete("/api/team/c1"));
     }
 
     @Test

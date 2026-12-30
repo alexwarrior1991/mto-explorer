@@ -33,7 +33,8 @@ import java.time.temporal.ChronoUnit;
  * comprueba la respuesta ({@link FactCheck}).
  */
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class,
-        toolHallucinationStrategy = ToolErrors.UnknownTool.class)
+        toolHallucinationStrategy = ToolErrors.UnknownTool.class,
+        maxToolCallingRoundTrips = Specialist.MAX_ROUNDS)
 public interface ProfileSpecialist {
 
     /**
@@ -70,7 +71,7 @@ public interface ProfileSpecialist {
               seccionador.
             """)
     @UserMessage("{briefing.text}")
-    @Agent(description = "Paquetes, vías, perfiles (postes y pórticos), vanos y ménsulas: cuántos hay, cuáles y sus medidas",
+    @Agent(name = "PROFILES", description = "Paquetes, vías, perfiles (postes y pórticos), vanos y ménsulas: cuántos hay, cuáles y sus medidas",
             outputKey = "found")
     @ToolBox({PackageTools.class, ProfileTools.class, ProfileQueryTools.class, CantileverQueryTools.class})
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,

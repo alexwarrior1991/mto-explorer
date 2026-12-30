@@ -14,6 +14,13 @@ import java.util.List;
  */
 public record Finding(Specialist specialist, String task, String text, List<String> data) {
 
+    /** En lugar del hallazgo, si el especialista ha fallado: el redactor lo lee, y lo cuenta. */
+    static final String NOTHING = "No he podido averiguarlo.";
+
+    boolean isMissing() {
+        return NOTHING.equals(text);
+    }
+
     static Finding of(Briefing briefing, Result<String> found) {
         return new Finding(briefing.specialist(), briefing.task(), found.content(),
                 found.toolExecutions().stream().map(ToolExecution::result).toList());

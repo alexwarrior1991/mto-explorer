@@ -1,8 +1,10 @@
 package com.alejandro.mtoexplorer.ai.team;
 
+import com.alejandro.mtoexplorer.ai.AssistantUnavailableException;
 import com.alejandro.mtoexplorer.ai.ScriptedChatModel;
 import com.alejandro.mtoexplorer.imports.MasterFixturesResource;
-import dev.langchain4j.agentic.agent.AgentInvocationException;
+import dev.langchain4j.agentic.Agent;
+import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.guardrail.OutputGuardrailException;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -11,6 +13,7 @@ import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.service.output.JsonSchemas;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +23,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
@@ -28,7 +32,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,9 +57,16 @@ class TeamServiceTest {
     @Inject
     ScriptedChatModel model;
 
+    @Inject
+    TeamWorkflow workflow;
+
+    @Inject
+    CircuitBreakerMaintenance breakers;
+
     @BeforeEach
     void reset() {
         model.reset();
+        breakers.resetAll();
     }
 
     /** Una pregunta suelta: cada una empieza su conversación. */
@@ -682,7 +695,8 @@ class TeamServiceTest {
             model.answer(request -> "Hay SECRETO postes");
         }
 
-        AgentInvocationException error = assertThrows(AgentInvocationException.class, () -> ask("x"));
+        QuestionNotUnderstoodException error = assertThrows(QuestionNotUnderstoodException.class,
+                () -> ask("x"));
 
         Throwable root = error;
         while (root.getCause() != null) {
@@ -703,8 +717,91 @@ class TeamServiceTest {
         assertEquals(3, model.requests().size());
     }
 
+    // --- Lo que falla a medias ----------------------------------------------------------------------
+
+    /** Pasar del límite de rondas es una excepción de la extensión. */
+    private void aSpecialistThatNeverStops() {
+        for (int i = 0; i <= Specialist.MAX_ROUNDS; i++) {
+            model.callTool("countDisconnectors", "{\"by\": \"EP\", \"ep\": \"EP1\"}");
+        }
+    }
+
+    @Test
+    void aSpecialistThatFailsDoesNotLoseWhatTheOthersFound() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "a"), assignment(Specialist.PROFILES, "b")));
+        aSpecialistThatNeverStops();
+        model.callTool("countProfiles", "{\"by\": \"EP\", \"ep\": \"EP1\"}")
+                .answer(ScriptedChatModel::lastMessageText).answer(request -> "Lo de b. Lo de a no se sabe");
+
+        TeamAnswer answer = ask("a y b");
+
+        assertEquals("Lo de b. Lo de a no se sabe", answer.text());
+        assertEquals(Finding.NOTHING, answer.findings().getFirst().text());
+        assertTrue(answer.warning().contains("sin averiguar"), answer.warning());
+    }
+
+    @Test
+    void whenTheOnlySpecialistFailsItIsSaid() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "a")));
+        aSpecialistThatNeverStops();
+
+        TeamAnswer answer = ask("a");
+
+        assertEquals(Finding.NOTHING, answer.text());
+        assertTrue(answer.warning().contains("sin averiguar"), answer.warning());
+        assertFalse(answer.warning().contains("ninguna consulta"), answer.warning());
+    }
+
+    /** El límite va en la anotación de cada especialista: uno que no la lleve tendría el de la extensión, 10. */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {"PROFILES; countProfiles; {\"by\": \"EP\"}",
+            "SECTIONING; countDisconnectors; {\"by\": \"EP\"}", "CATALOG; lookupCode; {\"text\": \"x\"}"})
+    void everySpecialistStopsAfterTheSameRounds(Specialist specialist, String tool, String arguments) {
+        model.answer(request -> plan(assignment(specialist, "a")));
+        for (int i = 0; i < 15; i++) {
+            model.callTool(tool, arguments);
+        }
+
+        assertEquals(Finding.NOTHING, ask("a").text());
+        // El coordinador, las rondas y la respuesta que ya no se atiende.
+        assertEquals(1 + Specialist.MAX_ROUNDS + 1, model.requests().size());
+    }
+
+    /** Sin modelo no hay respuesta a medias que valga: los demás tampoco podrán. */
+    @Test
+    void aSpecialistWithoutAModelIsNotAHalfAnswer() {
+        model.answer(request -> plan(assignment(Specialist.SECTIONING, "a"), assignment(Specialist.PROFILES, "b")))
+                .fail(() -> new ModelNotFoundException("model not found"));
+
+        assertThrows(AssistantUnavailableException.class, () -> ask("a y b"));
+    }
+
+    /** La respuesta ya está escrita: vale más con su aviso que perderla. Y no se vuelve a llamar a quien no contesta. */
+    @Test
+    void whenTheCorrectorFailsTheAnswerIsNotLost() {
+        theSpecialistSays("En EP1 hay 7");
+        model.fail(() -> new ModelNotFoundException("model not found"));
+
+        TeamAnswer answer = ask("¿Cuántos seccionadores hay?");
+
+        assertEquals("En EP1 hay 7", answer.text());
+        assertTrue(answer.warning().contains("7"), answer.warning());
+        assertEquals(4, model.requests().size());
+    }
+
+    /** {@link TeamWorkflow} sabe quién ha fallado por el nombre del agente. */
+    @Test
+    void everySpecialistIsNamedAfterItsKind() {
+        Set<String> names = Stream.of(ProfileSpecialist.class, SectioningSpecialist.class, CatalogSpecialist.class)
+                .flatMap(type -> Stream.of(type.getMethods())).map(method -> method.getAnnotation(Agent.class))
+                .filter(Objects::nonNull).map(Agent::name).collect(Collectors.toSet());
+
+        assertEquals(Stream.of(Specialist.values()).map(Enum::name).collect(Collectors.toSet()), names);
+    }
+
     // --- Dos preguntas a la vez ---------------------------------------------------------------------
 
+    /** Sin pasar por {@link TeamGate}, que con un modelo en local solo deja una. Con {@code MTO_AI_*} puede haber más. */
     @Test
     void twoQuestionsAtOnceDoNotMix() throws Exception {
         CyclicBarrier together = new CyclicBarrier(2);
@@ -717,8 +814,8 @@ class TeamServiceTest {
             });
         }
         try (ExecutorService users = Executors.newFixedThreadPool(2)) {
-            Future<TeamAnswer> a = users.submit(() -> ask("PREGUNTA-A"));
-            Future<TeamAnswer> b = users.submit(() -> ask("PREGUNTA-B"));
+            Future<TeamAnswer> a = users.submit(() -> workflow.run("PREGUNTA-A", Turn.NONE));
+            Future<TeamAnswer> b = users.submit(() -> workflow.run("PREGUNTA-B", Turn.NONE));
 
             assertEquals("de PREGUNTA-A", a.get().text());
             assertEquals("de PREGUNTA-B", b.get().text());

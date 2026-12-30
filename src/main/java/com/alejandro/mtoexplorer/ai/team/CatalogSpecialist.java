@@ -24,7 +24,8 @@ import java.time.temporal.ChronoUnit;
  * bastante de catenaria para inventarse una que suene bien.
  */
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class,
-        toolHallucinationStrategy = ToolErrors.UnknownTool.class)
+        toolHallucinationStrategy = ToolErrors.UnknownTool.class,
+        maxToolCallingRoundTrips = Specialist.MAX_ROUNDS)
 public interface CatalogSpecialist {
 
     @SystemMessage("""
@@ -60,7 +61,7 @@ public interface CatalogSpecialist {
               parte no es tuya.
             """)
     @UserMessage("{briefing.text}")
-    @Agent(description = "El catálogo de códigos: qué significa un código, qué códigos hay de cada familia y cuántas veces se usa cada uno en cada paquete",
+    @Agent(name = "CATALOG", description = "El catálogo de códigos: qué significa un código, qué códigos hay de cada familia y cuántas veces se usa cada uno en cada paquete",
             outputKey = "found")
     @ToolBox(CatalogTools.class)
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,

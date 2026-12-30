@@ -183,6 +183,13 @@ quarkus:
       circuit-breaker:
         delay: ${mto.ai.circuit-open-seconds}
         delay-unit: seconds
+    # El equipo (fase 9) es otra puerta al mismo modelo. TeamGate es una clase normal: su clave es su nombre.
+    "com.alejandro.mtoexplorer.ai.team.TeamGate/run":
+      bulkhead:
+        value: ${mto.ai.max-concurrent}
+      circuit-breaker:
+        delay: ${mto.ai.circuit-open-seconds}
+        delay-unit: seconds
 
   # --- Seguridad (fase 8) --------------------------------------------------------
   # Sin quarkus.oidc.auth-server-url, en quarkus:dev Dev Services levanta Keycloak (realm quarkus,

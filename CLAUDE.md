@@ -90,6 +90,13 @@ Keycloak de la fase 8 es propio: lo levanta Dev Services en `quarkus:dev`.
   escrito: el nombre importa (`usesPrevious` va tras `task`). Un especialista nuevo: un valor en `Specialist`,
   su sitio y su condición en `TeamWorkflow.WhoeverItIsFor` y su línea en las instrucciones del `Coordinator`. Un
   cambio en las instrucciones se prueba con el modelo real: los tests no saben si reparte o redacta bien.
+  La **entrada** es `TeamService` → `TeamGate` → `TeamWorkflow`, desde `api/TeamResource`. `TeamGate` lleva el
+  `@Bulkhead` y el `@CircuitBreaker` (cuentan preguntas; el `@Retry`, en cada agente) y saca la excepción original
+  de las que la envuelven: `skipOn` mira su clase. Lo que está en `skipOn` cuenta como un acierto. Los fallos los
+  traduce `ModelFailures`, el mismo del asistente. Qué se salva si falla un agente lo decide
+  `TeamWorkflow.recover` (`@ErrorHandler`), por el nombre del agente: el de un especialista es el de su `Specialist`.
+  Un fallo del modelo no se salva nunca con un especialista: es un 503. Un especialista nuevo lleva
+  `maxToolCallingRoundTrips = Specialist.MAX_ROUNDS`. La API no enseña `Finding.data`.
   El **verificador** es Java, no un modelo: `FactCheck` busca cada cifra, PK, vía y código de la respuesta en lo
   que devolvieron las herramientas (`Finding.data`; por eso un especialista devuelve `Result<String>`), nunca en
   los hallazgos, que los ha escrito un modelo. Mira que el dato esté, no que esté bien colocado, ni lo que

@@ -1,16 +1,22 @@
 package com.alejandro.mtoexplorer.ai.team;
 
+import com.alejandro.mtoexplorer.ai.ModelFailures;
 import dev.langchain4j.agentic.Agent;
+import dev.langchain4j.agentic.agent.ErrorContext;
+import dev.langchain4j.agentic.agent.ErrorRecoveryResult;
 import dev.langchain4j.agentic.declarative.ActivationCondition;
 import dev.langchain4j.agentic.declarative.ConditionalAgent;
+import dev.langchain4j.agentic.declarative.ErrorHandler;
 import dev.langchain4j.agentic.declarative.ExitCondition;
 import dev.langchain4j.agentic.declarative.LoopAgent;
 import dev.langchain4j.agentic.declarative.Output;
 import dev.langchain4j.agentic.declarative.SequenceAgent;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.service.Result;
+import org.jboss.logging.Logger;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -27,6 +33,8 @@ import java.util.stream.Stream;
  */
 public interface TeamWorkflow {
 
+    Logger LOG = Logger.getLogger(TeamWorkflow.class);
+
     @SequenceAgent(outputKey = "answer",
             subAgents = {IfItFollowsAnother.class, Settle.class, Coordinator.class, IfThereIsWork.class,
                     IfThereIsSomethingToJoin.class, Check.class, IfSomethingIsWrong.class})
@@ -35,7 +43,35 @@ public interface TeamWorkflow {
     @Output
     static TeamAnswer answer(String question, Review review, AgenticScope scope) {
         List<Finding> findings = findings(scope);
-        return new TeamAnswer(question, review.text(), findings.isEmpty() ? null : review.warning(), findings);
+        return new TeamAnswer(question, review.text(), warning(review, findings), findings);
+    }
+
+    private static String warning(Review review, List<Finding> findings) {
+        String missing = findings.stream().anyMatch(Finding::isMissing)
+                ? "Una parte de la pregunta se ha quedado sin averiguar." : null;
+        String unchecked = findings.stream().allMatch(Finding::isMissing) ? null : review.warning();
+        String all = Stream.of(missing, unchecked).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        return all.isEmpty() ? null : all;
+    }
+
+    /**
+     * Qué se salva si falla un agente. Se llama en cada nivel del flujo por el que sube la excepción, con el nombre
+     * del agente de ese nivel: por eso los especialistas y el corrector tienen uno propio, y no el de su método.
+     */
+    @ErrorHandler
+    static ErrorRecoveryResult recover(ErrorContext error) {
+        Throwable cause = TeamGate.unwrap(error.exception());
+        if (Specialist.isNamed(error.agentName()) && !ModelFailures.isFromTheModel(cause)) {
+            // Lo normal: ha hecho más consultas seguidas de las que deja la extensión. Lo de los demás vale.
+            LOG.warnf("El especialista %s no ha podido con su encargo: %s", error.agentName(), cause);
+            return ErrorRecoveryResult.result(Result.builder().content(Finding.NOTHING).toolExecutions(List.of()).build());
+        }
+        if (Corrector.NAME.equals(error.agentName())) {
+            LOG.warnf("No se ha podido corregir la respuesta: %s", cause);
+            error.agenticScope().writeState(Correction.GIVEN_UP, true);
+            return ErrorRecoveryResult.result(((Review) error.agenticScope().readState("review")).text());
+        }
+        return ErrorRecoveryResult.throwException();
     }
 
     private static List<Finding> findings(AgenticScope scope) {
@@ -212,12 +248,15 @@ public interface TeamWorkflow {
     /** Aquí {@code maxIterations} sí es el límite que se quiere: lo que quede mal tras dos vueltas, se avisa. */
     interface Correction {
 
+        /** El corrector ha fallado: una segunda vuelta sería esperar otra vez a quien no contesta. */
+        String GIVEN_UP = "givenUp";
+
         @LoopAgent(outputKey = "review", maxIterations = 2, subAgents = {Corrector.class, Check.class})
         Review work(Review review);
 
         @ExitCondition(testExitAtLoopEnd = true, description = "todo lo que dice la respuesta está en los datos")
-        static boolean nothingToCorrect(Review review) {
-            return !review.canBeCorrected();
+        static boolean nothingToCorrect(Review review, AgenticScope scope) {
+            return !review.canBeCorrected() || scope.readState(GIVEN_UP, false);
         }
     }
 }

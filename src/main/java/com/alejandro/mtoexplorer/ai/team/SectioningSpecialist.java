@@ -25,7 +25,8 @@ import java.time.temporal.ChronoUnit;
  * cambian lo que sabe y las herramientas que ve.
  */
 @RegisterAiService(chatMemoryProviderSupplier = NoChatMemoryProviderSupplier.class,
-        toolHallucinationStrategy = ToolErrors.UnknownTool.class)
+        toolHallucinationStrategy = ToolErrors.UnknownTool.class,
+        maxToolCallingRoundTrips = Specialist.MAX_ROUNDS)
 public interface SectioningSpecialist {
 
     @SystemMessage("""
@@ -59,7 +60,7 @@ public interface SectioningSpecialist {
               digas que no hay. Contesta tu parte y escribe qué otra parte no es tuya.
             """)
     @UserMessage("{briefing.text}")
-    @Agent(description = "Seccionadores (dónde están, en qué poste, función y posición) y aisladores de sección con sus agujas: cuántos hay y cuáles",
+    @Agent(name = "SECTIONING", description = "Seccionadores (dónde están, en qué poste, función y posición) y aisladores de sección con sus agujas: cuántos hay y cuáles",
             outputKey = "found")
     @ToolBox({PackageTools.class, SectioningQueryTools.class})
     @Retry(maxRetries = 2, delay = 1, delayUnit = ChronoUnit.SECONDS, jitter = 500,

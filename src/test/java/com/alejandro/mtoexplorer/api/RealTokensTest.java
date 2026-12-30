@@ -31,7 +31,9 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Con tokens de verdad (fase 8): {@link OidcWiremockTestResource} levanta un servidor OIDC falso
@@ -131,6 +133,32 @@ class RealTokensTest {
         assertEquals(List.of("secreto de alice", "¿te acuerdas?"), userQuestions(requests.get(2)));
     }
 
+    /** Lo mismo con el equipo, que tiene su propia memoria ({@code Conversations}). */
+    @Test
+    void aConversationWithTheTeamBelongsToWhoeverStartedIt() {
+        theTeamAnswers();
+        String conversation = askTeam(ALICE, null, "secreto de alice");
+
+        // Para el equipo, bob empieza una nueva: al modelo no le llega nada de la de alice.
+        model.reset();
+        theTeamAnswers();
+        askTeam(BOB, conversation, "¿y ahora?");
+        assertFalse(model.requests().toString().contains("secreto de alice"));
+
+        // Ni bob puede borrarla: la siguiente de alice todavía se apoya en la suya.
+        given().auth().oauth2(BOB).delete("/api/team/" + conversation).then().statusCode(204);
+        model.reset().answer(request -> "{\"dependsOnPrevious\": true, \"question\": \"¿Qué perfiles hay ahora?\"}");
+        theTeamAnswers();
+        askTeam(ALICE, conversation, "¿y ahora?");
+        assertTrue(model.requests().getFirst().toString().contains("secreto de alice"));
+    }
+
+    private void theTeamAnswers() {
+        model.answer(request -> """
+                {"offTopic": false, "tasks": [{"specialist": "PROFILES", "task": "x", "usesPrevious": false}]}""")
+                .answer(request -> "vale");
+    }
+
     private String executionPackageName(String token) {
         Metadata headers = new Metadata();
         headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token);
@@ -141,11 +169,19 @@ class RealTokensTest {
     }
 
     private static String ask(String token, String conversation, String question) {
+        return post("/api/assistant", token, conversation, question);
+    }
+
+    private static String askTeam(String token, String conversation, String question) {
+        return post("/api/team", token, conversation, question);
+    }
+
+    private static String post(String path, String token, String conversation, String question) {
         Map<String, String> body = conversation == null
                 ? Map.of("question", question)
                 : Map.of("conversation", conversation, "question", question);
         return given().auth().oauth2(token).contentType(ContentType.JSON).body(body)
-                .post("/api/assistant")
+                .post(path)
                 .then().statusCode(200)
                 .extract().path("conversation");
     }

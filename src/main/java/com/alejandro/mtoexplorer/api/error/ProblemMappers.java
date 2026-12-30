@@ -3,6 +3,7 @@ package com.alejandro.mtoexplorer.api.error;
 import com.alejandro.mtoexplorer.ai.AssistantBusyException;
 import com.alejandro.mtoexplorer.ai.AssistantPausedException;
 import com.alejandro.mtoexplorer.ai.AssistantUnavailableException;
+import com.alejandro.mtoexplorer.ai.team.QuestionNotUnderstoodException;
 import com.alejandro.mtoexplorer.imports.excel.MasterFormatException;
 import com.alejandro.mtoexplorer.kp.InvalidKpException;
 import com.alejandro.mtoexplorer.service.exception.ResourceNotFoundException;
@@ -93,6 +94,16 @@ public class ProblemMappers {
         LOG.warn(e.getMessage());
         return retryAfter(problem(ProblemType.ASSISTANT_PAUSED, ProblemType.ASSISTANT_PAUSED.status(), e.getMessage(),
                 uri, null), e.retryAfter());
+    }
+
+    /**
+     * El equipo de agentes (fase 9) no ha sabido qué se le pregunta: un 422, porque la petición está bien escrita y
+     * el modelo funciona. Lo que hay que cambiar es la pregunta.
+     */
+    @ServerExceptionMapper
+    public Response questionNotUnderstood(QuestionNotUnderstoodException e, UriInfo uri) {
+        return problem(ProblemType.QUESTION_NOT_UNDERSTOOD, ProblemType.QUESTION_NOT_UNDERSTOOD.status(),
+                e.getMessage(), uri, null);
     }
 
     /**
